@@ -1,9 +1,9 @@
 """Статистика использования Antigravity по локальной истории разговоров.
 
 Читает базы ~/.gemini/antigravity/conversations/*.db (только чтение) и печатает JSON
-с агрегатами по дням и моделям. Тексты разговоров не читаются — только метаданные генераций.
+с агрегатами по дням, моделям и аккаунтам. Тексты разговоров не читаются — только метаданные генераций.
 
-    python -I stats.py <папка .gemini/antigravity>
+    python -I stats.py <папка .gemini/antigravity> [ещё папки или имя=папка ...]
 """
 import glob
 import json
@@ -95,69 +95,96 @@ def open_db(path):
 
 
 def main():
-    base = sys.argv[1]
+    targets = []
+    for arg in sys.argv[1:]:
+        if not os.path.exists(arg) and "=" in arg:
+            label, base = arg.split("=", 1)
+        else:
+            label, base = "", arg
+        targets.append((label, base))
+
     rows = defaultdict(lambda: {"n": 0, "in": 0, "out": 0, "think": 0, "cache": 0, "cw": 0,
                                 "gen": 0.0, "ttft": 0.0, "cr": 0, "name": ""})
+    acc_rows = defaultdict(lambda: {"n": 0, "in": 0, "out": 0, "cache": 0, "gen": 0.0})
     stamps_by_conv = {}
     conversations = errors = 0
 
-    for path in glob.glob(os.path.join(base, "conversations", "*.db")):
-        tmp = None
-        try:
-            con, tmp = open_db(path)
-            steps = {}
-            for idx, meta in con.execute("select idx, metadata from steps"):
-                try:
-                    created = first(fields(meta), 1)
-                    if created:
-                        steps[idx] = first(fields(created), 1, 0)
-                except Exception:
-                    pass
-            if not steps:
-                con.close()
-                continue
-            conversations += 1
-            fallback = max(steps.values())
-            stamps_by_conv[path] = sorted(steps.values())
+    for acc_label, base in targets:
+        for path in glob.glob(os.path.join(base, "conversations", "*.db")):
+            tmp = None
+            try:
+                con, tmp = open_db(path)
+                steps = {}
+                for idx, meta in con.execute("select idx, metadata from steps"):
+                    try:
+                        created = first(fields(meta), 1)
+                        if created:
+                            steps[idx] = first(fields(created), 1, 0)
+                    except Exception:
+                        pass
+                if not steps:
+                    con.close()
+                    continue
+                conversations += 1
+                fallback = max(steps.values())
+                stamps_by_conv[path] = sorted(steps.values())
 
-            for (data,) in con.execute("select data from gen_metadata"):
-                try:
-                    gm = fields(data)
-                    chat = first(gm, 1)
-                    if not chat:
-                        continue
-                    cm = fields(chat)
-                    usage = fields(first(cm, 4, b""))
-                    custom = {}
-                    for f, _, v in cm:
-                        if f == 20:
-                            kv = fields(v)
-                            custom[first(kv, 1, b"").decode("utf-8", "replace")] = first(kv, 2, b"").decode("utf-8", "replace")
-                    model = custom.get("model_enum") or "MODEL_%s" % first(cm, 3, 0)
-                    name = (first(cm, 21) or first(cm, 19) or b"").decode("utf-8", "replace")
-                    idxs = [steps[i] for i in packed(gm, 2) if i in steps]
-                    ts = min(idxs) if idxs else fallback
-                    day = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
-                    r = rows[(day, model)]
-                    r["n"] += 1
-                    r["in"] += first(usage, 2, 0)
-                    r["out"] += first(usage, 3, 0)
-                    r["think"] += first(usage, 9, 0)
-                    r["cache"] += first(usage, 5, 0)
-                    r["cw"] += first(usage, 4, 0)
-                    r["ttft"] += duration(first(cm, 11))
-                    r["gen"] += duration(first(cm, 11)) + duration(first(cm, 12))
-                    r["cr"] += first(cm, 13, 0)
-                    if name and not r["name"]:
-                        r["name"] = name
-                except Exception:
-                    errors += 1
-            con.close()
-        except Exception:
-            errors += 1
-        finally:
-            if tmp:
-                shutil.rmtree(tmp, ignore_errors=True)
+                for (data,) in con.execute("select data from gen_metadata"):
+                    try:
+                        gm = fields(data)
+                        chat = first(gm, 1)
+                        if not chat:
+                            continue
+                        cm = fields(chat)
+                        usage = fields(first(cm, 4, b""))
+                        custom = {}
+                        for f, _, v in cm:
+                            if f == 20:
+                                kv = fields(v)
+                                custom[first(kv, 1, b"").decode("utf-8", "replace")] = first(kv, 2, b"").decode("utf-8", "replace")
+                        model = custom.get("model_enum") or "MODEL_%s" % first(cm, 3, 0)
+                        name = (first(cm, 21) or first(cm, 19) or b"").decode("utf-8", "replace")
+                        idxs = [steps[i] for i in packed(gm, 2) if i in steps]
+                        ts = min(idxs) if idxs else fallback
+                        day = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+
+                        in_tok = first(usage, 2, 0)
+                        out_tok = first(usage, 3, 0)
+                        think_tok = first(usage, 9, 0)
+                        cache_tok = first(usage, 5, 0)
+                        cw_tok = first(usage, 4, 0)
+                        ttft_sec = duration(first(cm, 11))
+                        gen_sec = ttft_sec + duration(first(cm, 12))
+                        cr_val = first(cm, 13, 0)
+
+                        r = rows[(day, model)]
+                        r["n"] += 1
+                        r["in"] += in_tok
+                        r["out"] += out_tok
+                        r["think"] += think_tok
+                        r["cache"] += cache_tok
+                        r["cw"] += cw_tok
+                        r["ttft"] += ttft_sec
+                        r["gen"] += gen_sec
+                        r["cr"] += cr_val
+                        if name and not r["name"]:
+                            r["name"] = name
+
+                        if acc_label:
+                            ar = acc_rows[(acc_label, day)]
+                            ar["n"] += 1
+                            ar["in"] += in_tok
+                            ar["out"] += out_tok
+                            ar["cache"] += cache_tok
+                            ar["gen"] += gen_sec
+                    except Exception:
+                        errors += 1
+                con.close()
+            except Exception:
+                errors += 1
+            finally:
+                if tmp:
+                    shutil.rmtree(tmp, ignore_errors=True)
 
     # активность: шаги всех разговоров на одной шкале, паузы больше ACTIVE_GAP не считаем
     activity = defaultdict(lambda: {"sec": 0.0, "conv": set(), "steps": 0})
@@ -179,6 +206,8 @@ def main():
         "last": events[-1][0] if events else None,
         "rows": [dict(d=d, m=m, **{k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()})
                  for (d, m), r in sorted(rows.items())],
+        "acc_rows": [dict(a=a, d=d, **{k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()})
+                     for (a, d), r in sorted(acc_rows.items())],
         "activity": [{"d": d, "min": round(a["sec"] / 60, 1), "conv": len(a["conv"]), "steps": a["steps"]}
                      for d, a in sorted(activity.items())],
         # дни, в которые шёл каждый разговор: чтобы считать разговоры за период без повторов

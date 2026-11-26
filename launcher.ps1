@@ -68,7 +68,14 @@ $script:LastSig     = ''
 $script:Tick        = 0
 $script:ToastUntil  = $null
 $script:MenuTarget  = $null
+$script:ActiveMenu  = $null
 $script:DialogAction = $null
+$script:SettingsTarget = $null
+$script:Order       = @()      # порядок аккаунтов в списке (id)
+$script:Badges      = @{}      # id -> текст пользовательского ярлыка
+$script:QuotaPrefs  = @{}      # id -> массив отображаемых полос лимитов
+$script:Drag        = $null    # состояние перетаскивания карточки
+$script:DefaultQuotaIds = @('gemini-5h', '3p-5h')
 
 $Palette = @('#8AA4FF', '#F59E6B', '#5FD3A5', '#E57FD0', '#F2C94C', '#6FC3F7', '#B48CFF', '#FF8A8A')
 
@@ -76,7 +83,7 @@ $Palette = @('#8AA4FF', '#F59E6B', '#5FD3A5', '#E57FD0', '#F2C94C', '#6FC3F7', '
 $WindowXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="__TITLE__" Width="470" Height="620"
+        Title="__TITLE__" Width="495" Height="640"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#ECECEE"
@@ -336,6 +343,7 @@ $WindowXaml = @'
               </StackPanel>
             </Button>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
+              <Button x:Name="BtnStatsAll" Style="{StaticResource IconBtn}" Content="&#xE9D2;" ToolTip="Общая статистика по всем аккаунтам"/>
               <Button x:Name="BtnStopAll" Style="{StaticResource IconBtn}" Content="&#xE7E8;" ToolTip="Закрыть все сессии"/>
               <Button x:Name="BtnDoctor" Style="{StaticResource IconBtn}" Content="&#xE90F;" ToolTip="Проверить и починить профили (pgrav doctor --fix)"/>
               <Button x:Name="BtnFolder" Style="{StaticResource IconBtn}" Content="&#xE8B7;" ToolTip="Папка профилей"/>
@@ -432,6 +440,29 @@ $WindowXaml = @'
             </StackPanel>
           </Border>
         </Border>
+
+        <!-- Настройки аккаунта -->
+        <Border x:Name="AccountOverlay" Grid.RowSpan="3" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+            <StackPanel>
+              <TextBlock x:Name="AccTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="Ярлык (плашка рядом с именем)" Foreground="#8E8E96" FontSize="12" Margin="0,12,0,5"/>
+              <TextBox x:Name="AccBadge" Style="{StaticResource Input}"/>
+              <TextBlock Text="Например: Jio, Работа. Оставьте пустым, чтобы убрать." FontSize="11" Foreground="#64646C" Margin="0,4,0,14"/>
+
+              <TextBlock Text="Панель лимитов" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+              <CheckBox x:Name="QOptG5h" Style="{StaticResource Switch}" Content="5-часовой лимит · Google (Gemini)" Margin="0,0,0,8"/>
+              <CheckBox x:Name="QOptGWeek" Style="{StaticResource Switch}" Content="Недельный лимит · Google (Gemini)" Margin="0,0,0,8"/>
+              <CheckBox x:Name="QOptO5h" Style="{StaticResource Switch}" Content="5-часовой лимит · не-Google (Claude, GPT)" Margin="0,0,0,8"/>
+              <CheckBox x:Name="QOptOWeek" Style="{StaticResource Switch}" Content="Недельный лимит · не-Google (Claude, GPT)" Margin="0,0,0,4"/>
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <Button x:Name="AccCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
+                <Button x:Name="AccSave" Style="{StaticResource PrimaryBtn}" Content="Сохранить"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Border>
       </Grid>
     </Border>
   </Grid>
@@ -448,6 +479,7 @@ $CardXaml = @'
       <ColumnDefinition Width="*"/>
       <ColumnDefinition Width="Auto"/>
       <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="Auto"/>
     </Grid.ColumnDefinitions>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -457,22 +489,34 @@ $CardXaml = @'
       <Border x:Name="Avatar" CornerRadius="11" Background="__COLOR__">
         <TextBlock Text="__INITIAL__" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="#101014"/>
       </Border>
-      <Image x:Name="AvatarImg" Margin="8" Visibility="Collapsed"/>
       <Ellipse x:Name="Dot" Width="13" Height="13" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
                Stroke="#1B1B1F" StrokeThickness="2.5" Fill="#4A4A52"/>
     </Grid>
-    <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
-      <StackPanel Orientation="Horizontal">
-        <TextBlock Text="__TITLE__" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-        <Border x:Name="Plan" CornerRadius="5" Background="#252A40" Padding="6,1,6,2" Margin="8,1,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-          <TextBlock x:Name="PlanText" FontSize="10.5" FontWeight="SemiBold" Foreground="#AFC0FF"/>
-        </Border>
-      </StackPanel>
+    <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
+      <Grid HorizontalAlignment="Left">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="__TITLE__" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Border x:Name="MainBadge" CornerRadius="5" Background="#262830" BorderBrush="#353844" BorderThickness="1" Padding="5,1,5,1.5" Margin="6,1,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+            <TextBlock Text="Основной" FontSize="10" FontWeight="SemiBold" Foreground="#D4D4DC"/>
+          </Border>
+          <Border x:Name="Plan" CornerRadius="5" Background="#252A40" Padding="5,1,5,1.5" Margin="6,1,0,0" VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand" ToolTip="Нажмите, чтобы задать ярлык">
+            <TextBlock x:Name="PlanText" FontSize="10" FontWeight="SemiBold" Foreground="#AFC0FF"/>
+          </Border>
+          <Border x:Name="CustomBadge" CornerRadius="5" Background="#2C243B" Padding="5,1,5,1.5" Margin="4,1,0,0" VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand" ToolTip="Ярлык (нажмите, чтобы изменить)">
+            <TextBlock x:Name="CustomBadgeText" FontSize="10" FontWeight="SemiBold" Foreground="#C4A7FF"/>
+          </Border>
+        </StackPanel>
+      </Grid>
       <TextBlock x:Name="Sub" Text="__SUB__" FontSize="12" Foreground="#8E8E96" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
     <Button x:Name="Primary" Grid.Column="2" MinWidth="96" VerticalAlignment="Center"/>
-    <Button x:Name="More" Grid.Column="3" Margin="4,0,-4,0" Content="&#xE712;" ToolTip="Ещё" VerticalAlignment="Center"/>
-    <StackPanel x:Name="Quotas" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="12,6,0,0">__QUOTAS__</StackPanel>
+    <Button x:Name="Browser" Grid.Column="3" Margin="2,0,0,0" Content="&#xE774;" ToolTip="Открыть только браузер этого аккаунта" VerticalAlignment="Center"/>
+    <Button x:Name="More" Grid.Column="4" Margin="4,0,-4,0" Content="&#xE712;" ToolTip="Ещё" VerticalAlignment="Center"/>
+    <StackPanel x:Name="Quotas" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="4" Margin="12,6,0,0">__QUOTAS__</StackPanel>
   </Grid>
 </Border>
 '@
@@ -481,7 +525,7 @@ $CardXaml = @'
 $QuotaRowXaml = @'
 <Grid Margin="0,4,0,0" Opacity="__OP__" ToolTip="__TIP__" Background="Transparent">
   <Grid.ColumnDefinitions>
-    <ColumnDefinition Width="112"/>
+    <ColumnDefinition Width="118"/>
     <ColumnDefinition Width="*"/>
     <ColumnDefinition Width="Auto"/>
   </Grid.ColumnDefinitions>
@@ -527,14 +571,20 @@ function Get-ColorFor([string]$name) {
 
 function Read-TextUtf8([string]$path) { [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8) }
 
-# Почта из id_token профиля (декодируется только полезная нагрузка JWT, токены никуда не уходят)
+# Почта из токена профиля (id_token_email или полезная нагрузка JWT, токены никуда не уходят)
 function Get-TokenEmail([string]$tokenFile) {
     try {
         $tok = Read-TextUtf8 $tokenFile | ConvertFrom-Json
-        $payload = ([string]$tok.id_token).Split('.')[1].Replace('-', '+').Replace('_', '/')
-        while ($payload.Length % 4) { $payload += '=' }
-        $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
-        return [string]$claims.email
+        if ($tok.PSObject.Properties['id_token_email'] -and $tok.id_token_email) {
+            return [string]$tok.id_token_email
+        }
+        if ($tok.PSObject.Properties['id_token'] -and $tok.id_token) {
+            $payload = ([string]$tok.id_token).Split('.')[1].Replace('-', '+').Replace('_', '/')
+            while ($payload.Length % 4) { $payload += '=' }
+            $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+            return [string]$claims.email
+        }
+        return ''
     } catch { return '' }
 }
 
@@ -545,6 +595,25 @@ function Load-Cache {
         foreach ($prop in $data.PSObject.Properties) {
             if ($prop.Name -eq '__models__') {
                 foreach ($m in $prop.Value.PSObject.Properties) { $script:ModelLabels[$m.Name] = [string]$m.Value }
+            } elseif ($prop.Name -eq '__order__') {
+                $script:Order = @($prop.Value | ForEach-Object { [string]$_ } | Where-Object { $_ })
+            } elseif ($prop.Name -eq '__badges__') {
+                $script:Badges = @{}
+                foreach ($b in $prop.Value.PSObject.Properties) {
+                    $v = [string]$b.Value
+                    if ($v.Trim()) { $script:Badges[$b.Name] = $v.Trim() }
+                }
+            } elseif ($prop.Name -eq '__jio__') {
+                # миграция старой метки __jio__ в __badges__
+                foreach ($j in @($prop.Value)) {
+                    $k = [string]$j
+                    if ($k -and -not $script:Badges.ContainsKey($k)) { $script:Badges[$k] = 'Jio' }
+                }
+            } elseif ($prop.Name -eq '__quota_prefs__') {
+                $script:QuotaPrefs = @{}
+                foreach ($q in $prop.Value.PSObject.Properties) {
+                    $script:QuotaPrefs[$q.Name] = [object[]]@($q.Value | ForEach-Object { [string]$_ } | Where-Object { $_ })
+                }
             } else {
                 $script:Info[$prop.Name] = $prop.Value
             }
@@ -555,11 +624,29 @@ function Load-Cache {
 function Save-Cache {
     try {
         $keep = @('__main__') + @($script:Profiles | ForEach-Object { $_.Name })
-        $out = [ordered]@{ '__models__' = $script:ModelLabels }
+        $badgesOut = [ordered]@{}
+        foreach ($k in ($script:Badges.Keys | Sort-Object)) {
+            if (($keep -contains $k) -and $script:Badges[$k]) { $badgesOut[$k] = [string]$script:Badges[$k] }
+        }
+        $qpOut = [ordered]@{}
+        foreach ($k in ($script:QuotaPrefs.Keys | Sort-Object)) {
+            if ($keep -contains $k) { $qpOut[$k] = [object[]]@($script:QuotaPrefs[$k] | ForEach-Object { [string]$_ }) }
+        }
+        $out = [ordered]@{
+            '__models__'      = $script:ModelLabels
+            '__order__'       = [object[]]@($script:Order | Where-Object { $keep -contains $_ })
+            '__badges__'      = $badgesOut
+            '__quota_prefs__' = $qpOut
+        }
         foreach ($k in $script:Info.Keys) { if ($keep -contains $k) { $out[$k] = $script:Info[$k] } }
         New-Item -ItemType Directory -Force (Split-Path $script:CacheFile) | Out-Null
         [IO.File]::WriteAllText($script:CacheFile, ($out | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
     } catch {}
+}
+
+function Get-QuotaPrefs([string]$id) {
+    if ($script:QuotaPrefs.ContainsKey($id)) { return @($script:QuotaPrefs[$id]) }
+    return @($script:DefaultQuotaIds)
 }
 
 function Format-Left([TimeSpan]$span) {
@@ -569,17 +656,34 @@ function Format-Left([TimeSpan]$span) {
         $h = [int][math]::Floor($span.TotalHours)
         if ($span.Minutes) { return "$h ч $($span.Minutes) мин" } else { return "$h ч" }
     }
-    return "$([int][math]::Floor($span.TotalDays)) д $($span.Hours) ч"
+    $d = [int][math]::Floor($span.TotalDays)
+    if ($span.Hours) { return "$d д $($span.Hours) ч" } else { return "$d д" }
 }
 
-# Строки лимитов для карточки из сохранённой информации об аккаунте
-function Get-QuotaRows($inf, [bool]$live) {
+# Строки лимитов для карточки с учётом настроек видимости полос аккаунта
+function Get-QuotaRows([string]$id, $inf, [bool]$live) {
     $rows = @()
     if (-not $inf -or -not $inf.Groups) { return $rows }
+    $prefs = Get-QuotaPrefs $id
+    if (-not $prefs.Count) { return $rows }
+
+    $allGroups = @($inf.Groups)
+    $hasIds = @($allGroups | Where-Object { $_.PSObject.Properties['Id'] -and $_.Id }).Count -gt 0
+    $selected = if ($hasIds) {
+        @($allGroups | Where-Object { $prefs -contains [string]$_.Id })
+    } else {
+        @($allGroups | Where-Object {
+            $lbl = [string]$_.Label
+            if ($lbl -match 'Gemini' -and $lbl -match 'Claude|GPT') { ($prefs -contains 'gemini-5h') -or ($prefs -contains '3p-5h') }
+            elseif ($lbl -match 'Gemini') { $prefs -contains 'gemini-5h' }
+            else { $prefs -contains '3p-5h' }
+        })
+    }
+
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $at = [datetime]::MinValue
     try { $at = [datetime]::Parse([string]$inf.At, $inv, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch {}
-    foreach ($g in @($inf.Groups)) {
+    foreach ($g in $selected) {
         $frac = [double]$g.Fraction
         $reset = $null
         if ($g.Reset) { try { $reset = [datetime]::Parse([string]$g.Reset, $inv, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch {} }
@@ -594,7 +698,7 @@ function Get-QuotaRows($inf, [bool]$live) {
         }
         if (-not $live -and $at -gt [datetime]::MinValue) { $tip += "`nДанные на $($at.ToString('HH:mm, d MMM')), аккаунт не запущен" }
         $color = if ($frac -ge 0.5) { '#5FD3A5' } elseif ($frac -ge 0.2) { '#F2C94C' } else { '#FF6B6B' }
-        $rows += [pscustomobject]@{ Label = [string]$g.Label; Frac = $frac; Text = $text; Tip = $tip; Color = $color; Live = $live }
+        $rows += [pscustomobject]@{ Id = [string]$g.Id; Label = [string]$g.Label; Frac = $frac; Text = $text; Tip = $tip; Color = $color; Live = $live }
     }
     return $rows
 }
@@ -649,25 +753,25 @@ $StatusScript = {
     foreach ($p in $all) { $parents[[int]$p.ProcessId] = [int]$p.ParentProcessId }
     $ls = foreach ($p in ($all | Where-Object { $_.Name -eq 'language_server.exe' -and $_.CommandLine })) {
         $m = [regex]::Match($p.CommandLine, '--csrf_token[= ](\S+)')
-        if (-not $m.Success) { continue }
+        $csrf = if ($m.Success) { $m.Groups[1].Value } else { '' }
         # поднимаемся по родителям до верхнего окна Antigravity, чтобы понять, чей это сервер
         $cur = [int]$p.ParentProcessId; $top = 0
         for ($i = 0; $i -lt 6 -and $cur; $i++) {
             if ($topIds -contains $cur) { $top = $cur; break }
             $cur = $parents[$cur]
         }
-        if ($top) { [pscustomobject]@{ Pid = [int]$p.ProcessId; Top = $top; Csrf = $m.Groups[1].Value } }
+        if ($top) { [pscustomobject]@{ Pid = [int]$p.ProcessId; Top = $top; Csrf = $csrf } }
     }
     [pscustomobject]@{ Tops = $tops; Ls = @($ls) }
 }
 
-# Почта, тариф и лимиты через локальный API language server (GetUserStatus). Выполняется в фоне.
+# Почта, тариф и лимиты через локальный API language server (GetUserStatus + RetrieveUserQuotaSummary). Выполняется в фоне.
 $QuotaScript = {
     param($targets)
     $body = [Text.Encoding]::UTF8.GetBytes('{"metadata":{"ideName":"antigravity","extensionName":"antigravity","locale":"en"}}')
-    function Get-Status([int]$port, [string]$csrf) {
+    function Invoke-LsRpc([int]$port, [string]$csrf, [string]$method) {
         try {
-            $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/GetUserStatus")
+            $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$port/exa.language_server_pb.LanguageServerService/$method")
             $req.Method = 'POST'; $req.ContentType = 'application/json'; $req.Proxy = $null
             $req.Timeout = 5000; $req.ReadWriteTimeout = 5000
             $req.Headers.Add('X-Codeium-Csrf-Token', $csrf)
@@ -680,51 +784,108 @@ $QuotaScript = {
             return $txt
         } catch { return $null }
     }
+    $orderRank = @{ 'gemini-5h' = 0; 'gemini-weekly' = 1; '3p-5h' = 2; '3p-weekly' = 3 }
     foreach ($t in $targets) {
         $txt = $null; $used = 0
-        if ($t.Port) { $txt = Get-Status $t.Port $t.Csrf; if ($txt) { $used = $t.Port } }
+        if ($t.Port) { $txt = Invoke-LsRpc $t.Port $t.Csrf 'GetUserStatus'; if ($txt) { $used = $t.Port } }
         if (-not $txt) {
             $ports = @(Get-NetTCPConnection -OwningProcess $t.Pid -State Listen -ErrorAction SilentlyContinue |
                 Select-Object -ExpandProperty LocalPort | Sort-Object -Unique)
-            foreach ($p in $ports) { $txt = Get-Status $p $t.Csrf; if ($txt) { $used = $p; break } }
+            foreach ($p in $ports) { $txt = Invoke-LsRpc $p $t.Csrf 'GetUserStatus'; if ($txt) { $used = $p; break } }
         }
         if (-not $txt) { [pscustomobject]@{ Key = $t.Key; Pid = $t.Pid; Ok = $false }; continue }
         try { $us = ($txt | ConvertFrom-Json).userStatus } catch { [pscustomobject]@{ Key = $t.Key; Pid = $t.Pid; Ok = $false }; continue }
+        if (-not $us) { [pscustomobject]@{ Key = $t.Key; Pid = $t.Pid; Ok = $false }; continue }
 
-        # модели с общим пулом лимита (одинаковые остаток и время сброса) объединяем в одну строку
-        $models = @(foreach ($c in @($us.cascadeModelConfigData.clientModelConfigs)) {
-            $q = $c.quotaInfo
-            if (-not $q -or -not $q.PSObject.Properties['resetTime']) { continue }
-            $family = ([string]$c.label -replace '\s*\(.*$', '').Trim()
-            $frac = 0.0
-            if ($q.PSObject.Properties['remainingFraction']) { $frac = [double]$q.remainingFraction }   # 0 в ответе опускается
-            [pscustomobject]@{ Family = $family; Brand = ($family -split ' ')[0]; Fraction = $frac; Reset = [string]$q.resetTime }
-        })
-        $groups = @(foreach ($g in @($models | Group-Object { '{0}|{1}' -f $_.Fraction, $_.Reset })) {
-            $first = $g.Group[0]
-            [pscustomobject]@{
-                Label    = (@($g.Group | ForEach-Object { $_.Brand } | Sort-Object -Unique) -join ' · ')
-                Families = (@($g.Group | ForEach-Object { $_.Family } | Sort-Object -Unique) -join ', ')
-                Fraction = $first.Fraction
-                Reset    = $first.Reset
-            }
-        })
-        # если у двух групп одинаковая подпись (например, два пула Gemini), показываем названия моделей
-        $dups = @($groups | Group-Object Label | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
-        foreach ($g in $groups) { if ($dups -contains $g.Label) { $g.Label = $g.Families } }
+        # пробуем получить детальные 4 бакета (5ч + недельные для Google и не-Google)
+        $groups = @()
+        $sumTxt = Invoke-LsRpc $used $t.Csrf 'RetrieveUserQuotaSummary'
+        if ($sumTxt) {
+            try {
+                $sum = ($sumTxt | ConvertFrom-Json).response
+                if ($sum -and $sum.groups) {
+                    $groups = @(foreach ($grp in @($sum.groups)) {
+                        $modelsDesc = ([string]$grp.description -replace '^Models within this group:\s*', '').Trim()
+                        foreach ($b in @($grp.buckets)) {
+                            $bid = [string]$b.bucketId
+                            $isWeekly = ($b.window -eq 'weekly' -or $bid -like '*weekly*')
+                            $isGoogle = ($bid -like 'gemini*' -or [string]$grp.displayName -match 'Gemini|Google')
+                            if (-not $bid) { $bid = "$(if ($isGoogle) { 'gemini' } else { '3p' })-$(if ($isWeekly) { 'weekly' } else { '5h' })" }
+                            $label = switch ($bid) {
+                                'gemini-5h'     { 'Google · 5 ч' }
+                                'gemini-weekly' { 'Google · нед.' }
+                                '3p-5h'         { 'Не-Google · 5 ч' }
+                                '3p-weekly'     { 'Не-Google · нед.' }
+                                default         { [string]$grp.displayName }
+                            }
+                            $winText = if ($isWeekly) { 'Недельный лимит' } else { '5-часовой лимит' }
+                            $fam = if ($modelsDesc) { "$winText · $modelsDesc" } else { "$winText · $($grp.displayName)" }
+                            $frac = 0.0
+                            if ($b.PSObject.Properties['remainingFraction']) { $frac = [double]$b.remainingFraction }
+                            $rank = if ($orderRank.ContainsKey($bid)) { $orderRank[$bid] } else { 99 }
+                            [pscustomobject]@{
+                                Id       = $bid
+                                Label    = $label
+                                Families = $fam
+                                Fraction = $frac
+                                Reset    = [string]$b.resetTime
+                                Rank     = $rank
+                            }
+                        }
+                    })
+                    $groups = @($groups | Sort-Object Rank, Label | Select-Object Id, Label, Families, Fraction, Reset)
+                }
+            } catch {}
+        }
+
+        if (-not $groups.Count) {
+            # запасной вариант: модели с общим пулом лимита из GetUserStatus
+            $models = @(foreach ($c in @($us.cascadeModelConfigData.clientModelConfigs)) {
+                $q = $c.quotaInfo
+                if (-not $q -or -not $q.PSObject.Properties['resetTime']) { continue }
+                $family = ([string]$c.label -replace '\s*\(.*$', '').Trim()
+                $frac = 0.0
+                if ($q.PSObject.Properties['remainingFraction']) { $frac = [double]$q.remainingFraction }
+                [pscustomobject]@{ Family = $family; Brand = ($family -split ' ')[0]; Fraction = $frac; Reset = [string]$q.resetTime }
+            })
+            $groups = @(foreach ($g in @($models | Group-Object { '{0}|{1}' -f $_.Fraction, $_.Reset })) {
+                $first = $g.Group[0]
+                [pscustomobject]@{
+                    Id       = ''
+                    Label    = (@($g.Group | ForEach-Object { $_.Brand } | Sort-Object -Unique) -join ' · ')
+                    Families = (@($g.Group | ForEach-Object { $_.Family } | Sort-Object -Unique) -join ', ')
+                    Fraction = $first.Fraction
+                    Reset    = $first.Reset
+                }
+            })
+            $dups = @($groups | Group-Object Label | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+            foreach ($g in $groups) { if ($dups -contains $g.Label) { $g.Label = $g.Families } }
+            $groups = @($groups | Sort-Object Label | Select-Object Id, Label, Families, Fraction, Reset)
+        }
 
         $labels = @{}
         foreach ($c in @($us.cascadeModelConfigData.clientModelConfigs)) {
             if ($c.modelOrAlias.model -and $c.label) { $labels[[string]$c.modelOrAlias.model] = [string]$c.label }
         }
 
+        $email = [string]$us.email
+        $plan = [string]$us.planStatus.planInfo.planName
+        if (-not $plan -and $us.userTier -and $us.userTier.name) {
+            $tn = [string]$us.userTier.name
+            if ($tn -match '\b(Ultra|Pro|Enterprise|Team|Free)\b') { $plan = $Matches[1] }
+        }
+        # пока language server не подгрузил аккаунт, пустой ответ не должен затирать кеш
+        if (-not $email -and -not $plan -and -not $groups.Count) {
+            [pscustomobject]@{ Key = $t.Key; Pid = $t.Pid; Ok = $false }; continue
+        }
+
         [pscustomobject]@{
             Key = $t.Key; Pid = $t.Pid; Port = $used; Ok = $true; Models = $labels
             Info = [pscustomobject]@{
-                Email  = [string]$us.email
+                Email  = $email
                 Name   = [string]$us.name
-                Plan   = [string]$us.planStatus.planInfo.planName
-                Groups = @($groups | Sort-Object Label | Select-Object Label, Families, Fraction, Reset)
+                Plan   = $plan
+                Groups = @($groups)
                 At     = (Get-Date).ToUniversalTime().ToString('o')
             }
         }
@@ -757,17 +918,40 @@ function Apply-Quota($results) {
     if ($changed) { Save-Cache; Render }
 }
 
-# Нужно ли обновить лимиты: у запущенного аккаунта нет данных или они старше минуты
+# Нужно ли обновить лимиты: у запущенного аккаунта нет данных, старый формат без Id или они старше минуты
 function Test-QuotaStale {
     foreach ($k in @($script:LsByKey.Keys)) {
         $inf = $script:Info[$k]
-        if (-not $inf) { return $true }
+        if (-not $inf -or (-not $inf.Email -and -not $inf.Plan -and -not @($inf.Groups).Count)) { return $true }
+        $gs = @($inf.Groups)
+        if ($gs.Count -gt 0 -and -not ($gs[0].PSObject.Properties['Id'] -and $gs[0].Id)) { return $true }
         try {
             $at = [datetime]::Parse([string]$inf.At, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
             if (((Get-Date).ToUniversalTime() - $at.ToUniversalTime()).TotalSeconds -gt 60) { return $true }
         } catch { return $true }
     }
     return $false
+}
+
+# Новые версии Antigravity кладут csrfToken и порт в daemon\*.json вместо флага --csrf_token
+function Get-DaemonInfo([string]$key, [int]$lsPid) {
+    $agyDir = Get-AgyDir $key
+    if (-not $agyDir) { return $null }
+    $daemonDir = Join-Path $agyDir 'daemon'
+    if (-not (Test-Path $daemonDir)) { return $null }
+    $files = Get-ChildItem $daemonDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+    foreach ($f in $files) {
+        try {
+            $d = Read-TextUtf8 $f.FullName | ConvertFrom-Json
+            if ([int]$d.pid -eq $lsPid -and $d.csrfToken) {
+                return [pscustomobject]@{
+                    Csrf = [string]$d.csrfToken
+                    Port = if ($d.httpPort) { [int]$d.httpPort } else { 0 }
+                }
+            }
+        } catch {}
+    }
+    return $null
 }
 
 function Start-StatusQuery {
@@ -802,7 +986,20 @@ function Apply-Status($status) {
     foreach ($l in @($status.Ls)) {
         if (-not $l) { continue }
         $key = $keyByTop[[int]$l.Top]
-        if ($key) { $lsByKey[$key] = $l }
+        if (-not $key) { continue }
+        $csrf = [string]$l.Csrf
+        $port = 0
+        if (-not $csrf) {
+            $di = Get-DaemonInfo $key ([int]$l.Pid)
+            if ($di) {
+                $csrf = $di.Csrf
+                $port = $di.Port
+                if ($port) { $script:LsPorts[[int]$l.Pid] = $port }
+            }
+        }
+        if ($csrf -and (-not $lsByKey.ContainsKey($key) -or $port -gt 0)) {
+            $lsByKey[$key] = [pscustomobject]@{ Pid = [int]$l.Pid; Top = [int]$l.Top; Csrf = $csrf }
+        }
     }
     $script:LsByKey = $lsByKey
 
@@ -825,16 +1022,120 @@ function Get-State([string]$id) {
 }
 
 # --- отрисовка --------------------------------------------------------------------
+function Get-AccountTitle([string]$id) {
+    if ($id -eq '__main__') {
+        $inf = $script:Info['__main__']
+        if ($inf -and $inf.Name) { return [string]$inf.Name }
+        if ($inf -and $inf.Email) { return [string]$inf.Email }
+        return 'Основной'
+    }
+    return $id
+}
+
+function Set-Badge([string]$id, [string]$text) {
+    $t = $text.Trim()
+    if ($t) { $script:Badges[$id] = $t } else { $script:Badges.Remove($id) }
+    Save-Cache
+    Render
+}
+
+function Edit-Badge([string]$id) {
+    $title = Get-AccountTitle $id
+    $cur = if ($script:Badges.ContainsKey($id)) { [string]$script:Badges[$id] } else { '' }
+    Show-Dialog -Title 'Ярлык аккаунта' -Text "Короткая плашка рядом с именем для «$title» (например: Jio, Работа). Оставьте пустым, чтобы убрать." -OkText 'Сохранить' -InputValue $cur -Action @{ Kind = 'badge'; Name = $id }
+}
+
+function Show-AccountSettings([string]$id) {
+    $script:SettingsTarget = $id
+    $AccTitle.Text = "Настройки · $(Get-AccountTitle $id)"
+    $AccBadge.Text = if ($script:Badges.ContainsKey($id)) { [string]$script:Badges[$id] } else { '' }
+    $prefs = Get-QuotaPrefs $id
+    $QOptG5h.IsChecked = ($prefs -contains 'gemini-5h')
+    $QOptGWeek.IsChecked = ($prefs -contains 'gemini-weekly')
+    $QOptO5h.IsChecked = ($prefs -contains '3p-5h')
+    $QOptOWeek.IsChecked = ($prefs -contains '3p-weekly')
+    $AccountOverlay.Visibility = 'Visible'
+    [void]$AccBadge.Focus()
+    $AccBadge.SelectAll()
+}
+
+function Save-AccountSettings {
+    $id = $script:SettingsTarget
+    $AccountOverlay.Visibility = 'Collapsed'
+    if (-not $id) { return }
+    $badge = $AccBadge.Text.Trim()
+    if ($badge) { $script:Badges[$id] = $badge } else { $script:Badges.Remove($id) }
+
+    $prefs = @()
+    if ($QOptG5h.IsChecked) { $prefs += 'gemini-5h' }
+    if ($QOptGWeek.IsChecked) { $prefs += 'gemini-weekly' }
+    if ($QOptO5h.IsChecked) { $prefs += '3p-5h' }
+    if ($QOptOWeek.IsChecked) { $prefs += '3p-weekly' }
+    $script:QuotaPrefs[$id] = [object[]]$prefs
+
+    $script:SettingsTarget = $null
+    Save-Cache
+    $script:LastSig = ''
+    Render
+}
+
+function Test-DragInteractive($src) {
+    $cur = $src
+    while ($cur -and $cur -ne $List) {
+        if ($cur -is [Windows.Controls.Primitives.ButtonBase]) { return $true }
+        if ($cur -is [Windows.FrameworkElement] -and ($cur.Name -eq 'Plan' -or $cur.Name -eq 'CustomBadge')) { return $true }
+        if ($cur -is [Windows.Media.Visual] -or $cur -is [Windows.Media.Media3D.Visual3D]) {
+            $cur = [Windows.Media.VisualTreeHelper]::GetParent($cur)
+        } else {
+            $cur = [Windows.LogicalTreeHelper]::GetParent($cur)
+        }
+    }
+    return $false
+}
+
+function End-Drag([bool]$commit) {
+    $d = $script:Drag
+    if (-not $d) { return }
+    $script:Drag = $null
+    if ($List.IsMouseCaptured) { $List.ReleaseMouseCapture() }
+    $List.ClearValue([Windows.FrameworkElement]::CursorProperty)
+    if ($d.Active) {
+        foreach ($c in @($List.Children)) {
+            $c.RenderTransform = $null
+            [Windows.Controls.Panel]::SetZIndex($c, 0)
+            $c.ClearValue([Windows.UIElement]::OpacityProperty)
+            $c.ClearValue([Windows.Controls.Border]::BorderBrushProperty)
+            $c.ClearValue([Windows.Controls.Border]::BackgroundProperty)
+        }
+        if ($commit -and $d.TargetIndex -ne $d.StartIndex -and $d.TargetIndex -ge 0) {
+            $ids = [System.Collections.ArrayList]@($List.Children | ForEach-Object { [string]$_.Tag })
+            $moved = $ids[$d.StartIndex]
+            $ids.RemoveAt($d.StartIndex)
+            $ids.Insert($d.TargetIndex, $moved)
+            $script:Order = @($ids)
+            Save-Cache
+            $script:LastSig = ''
+        }
+        Render
+    }
+}
+
 function Render {
-    $items = @()
+    if (($script:Drag -and $script:Drag.Active) -or ($script:ActiveMenu -and $script:ActiveMenu.IsOpen)) { return }
+
+    $byId = @{}
     $mainInfo = $script:Info['__main__']
-    $mainSub = 'Обычный запуск Antigravity'
-    if ($mainInfo -and $mainInfo.Email) { $mainSub = [string]$mainInfo.Email }
-    $items += [pscustomobject]@{
-        Id = '__main__'; Title = 'Основной'; Sub = $mainSub; Warn = $false
-        Color = '#24242A'; Initial = ''; State = (Get-State '__main__'); IsMain = $true
+    $mainEmail = if ($mainInfo -and $mainInfo.Email) { [string]$mainInfo.Email } else { '' }
+    $mainName = if ($mainInfo -and $mainInfo.Name) { [string]$mainInfo.Name } else { '' }
+    $mainTitle = if ($mainName) { $mainName } elseif ($mainEmail) { $mainEmail } else { 'Основной' }
+    $mainSub = if ($mainEmail -and $mainEmail -ne $mainTitle) { $mainEmail } else { 'Обычный запуск Antigravity' }
+    $byId['__main__'] = [pscustomobject]@{
+        Id = '__main__'; Title = $mainTitle; Sub = $mainSub; Warn = $false
+        Color = (Get-ColorFor $mainTitle); Initial = $mainTitle.Substring(0, 1).ToUpper()
+        State = (Get-State '__main__'); IsMain = $true
         Plan = $(if ($mainInfo) { [string]$mainInfo.Plan } else { '' })
-        Quotas = @(Get-QuotaRows $mainInfo $script:LsByKey.ContainsKey('__main__'))
+        Badge = $(if ($script:Badges.ContainsKey('__main__')) { [string]$script:Badges['__main__'] } else { '' })
+        Quotas = @(Get-QuotaRows '__main__' $mainInfo $script:LsByKey.ContainsKey('__main__'))
     }
     foreach ($p in $script:Profiles) {
         $inf = $script:Info[$p.Name]
@@ -847,17 +1148,35 @@ function Render {
         $warn = $false
         if (-not $p.HasToken) { $sub = if ($sub) { "$sub · нужно войти" } else { 'Нужно войти в Google-аккаунт' }; $warn = $true }
         elseif (-not $sub) { $sub = 'Вход выполнен' }
-        $items += [pscustomobject]@{
+        $byId[$p.Name] = [pscustomobject]@{
             Id = $p.Name; Title = $p.Name; Sub = $sub; Warn = $warn
             Color = (Get-ColorFor $p.Name); Initial = $p.Name.Substring(0, 1).ToUpper()
             State = (Get-State $p.Name); IsMain = $false
             Plan = $(if ($inf -and $p.HasToken) { [string]$inf.Plan } else { '' })
-            Quotas = $(if ($p.HasToken) { @(Get-QuotaRows $inf $script:LsByKey.ContainsKey($p.Name)) } else { @() })
+            Badge = $(if ($script:Badges.ContainsKey($p.Name)) { [string]$script:Badges[$p.Name] } else { '' })
+            Quotas = $(if ($p.HasToken) { @(Get-QuotaRows $p.Name $inf $script:LsByKey.ContainsKey($p.Name)) } else { @() })
         }
     }
 
+    $orderedIds = @()
+    $seen = @{}
+    foreach ($id in @($script:Order)) {
+        if ($id -and $byId.ContainsKey($id) -and -not $seen.ContainsKey($id)) {
+            $orderedIds += $id
+            $seen[$id] = $true
+        }
+    }
+    foreach ($id in (@('__main__') + @($script:Profiles | ForEach-Object { $_.Name }))) {
+        if (-not $seen.ContainsKey($id)) {
+            $orderedIds += $id
+            $seen[$id] = $true
+        }
+    }
+    $script:Order = $orderedIds
+    $items = @($orderedIds | ForEach-Object { $byId[$_] })
+
     $sig = ($items | ForEach-Object {
-        "$($_.Id)|$($_.Sub)|$($_.State)|$($_.Warn)|$($_.Plan)|" + (($_.Quotas | ForEach-Object { "$($_.Label)/$($_.Text)/$($_.Live)" }) -join ',')
+        "$($_.Id)|$($_.Title)|$($_.Sub)|$($_.State)|$($_.Warn)|$($_.Plan)|$($_.Badge)|" + (($_.Quotas | ForEach-Object { "$($_.Id)/$($_.Label)/$($_.Text)/$($_.Live)" }) -join ',')
     }) -join ';'
     if ($sig -eq $script:LastSig) { return }
     $script:LastSig = $sig
@@ -885,12 +1204,27 @@ function New-Card($it) {
     $card = [Windows.Markup.XamlReader]::Parse($x)
     $card.Tag = $it.Id
 
-    if ($it.Plan) { $card.FindName('PlanText').Text = $it.Plan; $card.FindName('Plan').Visibility = 'Visible' }
+    $mainBd = $card.FindName('MainBadge')
+    $planBd = $card.FindName('Plan')
+    $badgeBd = $card.FindName('CustomBadge')
+    if ($it.IsMain) { $mainBd.Visibility = 'Visible' }
+    if ($it.Plan) {
+        $card.FindName('PlanText').Text = $it.Plan
+        $planBd.Visibility = 'Visible'
+        if ($it.IsMain) { $planBd.Margin = '4,1,0,0' }
+    }
+    if ($it.Badge) {
+        $card.FindName('CustomBadgeText').Text = $it.Badge
+        $badgeBd.Visibility = 'Visible'
+        if (-not $it.Plan -and -not $it.IsMain) { $badgeBd.Margin = '6,1,0,0' }
+    }
+    $planBd.Tag = $it.Id
+    $planBd.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Edit-Badge ([string]$s.Tag) })
+    $badgeBd.Tag = $it.Id
+    $badgeBd.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Edit-Badge ([string]$s.Tag) })
+
     if (-not $quotaXaml) { $card.FindName('Quotas').Visibility = 'Collapsed' }
 
-    if ($it.IsMain -and $script:AppIcon) {
-        $img = $card.FindName('AvatarImg'); $img.Source = $script:AppIcon; $img.Visibility = 'Visible'
-    }
     if ($it.Warn) { $card.FindName('Sub').Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#E6B85C')) }
 
     $dot = $card.FindName('Dot')
@@ -912,9 +1246,26 @@ function New-Card($it) {
     $more.Tag = $it.Id
     $more.Add_Click({ param($s, $e) Show-ProfileMenu $s })
 
-    $card.Add_MouseLeftButtonDown({
+    $brw = $card.FindName('Browser')
+    $brw.Style = $Window.FindResource('IconBtn')
+    $brw.Tag = $it.Id
+    $brw.Add_Click({ param($s, $e) Invoke-Browser ([string]$s.Tag) })
+    if ($it.IsMain) { $brw.Visibility = 'Hidden' }
+
+    $card.Add_PreviewMouseLeftButtonDown({
         param($s, $e)
-        if ($e.ClickCount -eq 2) { Invoke-Primary ([string]$s.Tag) }
+        if (Test-DragInteractive $e.OriginalSource) { return }
+        if ($e.ClickCount -eq 2) {
+            $script:Drag = $null
+            Invoke-Primary ([string]$s.Tag)
+            $e.Handled = $true
+            return
+        }
+        $script:Drag = @{
+            Active = $false
+            Card   = $s
+            StartY = $e.GetPosition($List).Y
+        }
     })
     return $card
 }
@@ -1090,6 +1441,42 @@ function Invoke-Stop([string]$id) {
     }
 }
 
+# Открывает «только браузер» в окружении аккаунта, не запуская сам Antigravity:
+# у каждого профиля своя папка данных браузера (browser-data внутри профиля, отдельные логины/куки),
+# а HOME/USERPROFILE/APPDATA/LOCALAPPDATA перенаправлены в home профиля — как при запуске Antigravity через pgrav.
+function Invoke-Browser([string]$id) {
+    $p = $script:Profiles | Where-Object { $_.Name -eq $id } | Select-Object -First 1
+    if (-not $p) { return }
+
+    $candidates = @(
+        $env:MG_BROWSER_BIN,
+        (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')
+    )
+    $browser = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $browser) { Show-Toast 'Браузер не найден: нужен Chrome или Edge.' -IsError; return }
+
+    $dataDir = Join-Path $p.Dir 'browser-data'
+    $home = Join-Path $p.Dir 'home'
+    $roaming = Join-Path $home 'AppData\Roaming'
+    $local = Join-Path $home 'AppData\Local'
+    foreach ($d in @($dataDir, $roaming, $local)) { New-Item -ItemType Directory -Force $d | Out-Null }
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $browser
+    $psi.Arguments = "--user-data-dir=`"$dataDir`" --no-first-run --no-default-browser-check"
+    $psi.UseShellExecute = $false
+    $psi.EnvironmentVariables['HOME'] = $home
+    $psi.EnvironmentVariables['USERPROFILE'] = $home
+    $psi.EnvironmentVariables['APPDATA'] = (Get-Item $roaming).FullName
+    $psi.EnvironmentVariables['LOCALAPPDATA'] = (Get-Item $local).FullName
+    try { [void][System.Diagnostics.Process]::Start($psi) }
+    catch { Show-Toast "Не удалось запустить браузер: $($_.Exception.Message)" -IsError }
+}
+
 function Stop-Main {
     $ok = $true
     if ((Close-Pids $script:MainPids) -eq 0) {
@@ -1142,6 +1529,9 @@ function New-MenuItem([string]$header, [string]$glyph, [string]$action, [string]
 }
 
 function Show-ProfileMenu($button) {
+    if (-not $button -or -not [Windows.PresentationSource]::FromVisual($button)) { return }
+    if ($script:ActiveMenu -and $script:ActiveMenu.IsOpen) { $script:ActiveMenu.IsOpen = $false }
+
     $id = [string]$button.Tag
     $script:MenuTarget = $id
     $state = Get-State $id
@@ -1149,24 +1539,36 @@ function Show-ProfileMenu($button) {
     $menu.Style = $Window.FindResource('MenuStyle')
     [void]$menu.Items.Add((New-MenuItem 'Статистика' ([string][char]0xE9D2) 'stats'))
     if ($state -eq 'running') { [void]$menu.Items.Add((New-MenuItem 'Закрыть' ([string][char]0xE71A) 'stop')) }
+    [void]$menu.Items.Add((New-MenuItem 'Настройки…' ([string][char]0xE713) 'settings'))
     if ($id -eq '__main__') {
         [void]$menu.Items.Add((New-MenuItem 'Логи' ([string][char]0xE9F9) 'logs'))
         [void]$menu.Items.Add((New-MenuItem 'Папка данных' ([string][char]0xE8B7) 'folder'))
     } else {
+        [void]$menu.Items.Add((New-MenuItem 'Браузер' ([string][char]0xE774) 'browser'))
         [void]$menu.Items.Add((New-MenuItem 'Подпись…' ([string][char]0xE70F) 'desc'))
         [void]$menu.Items.Add((New-MenuItem 'Логи' ([string][char]0xE9F9) 'logs'))
         [void]$menu.Items.Add((New-MenuItem 'Папка профиля' ([string][char]0xE8B7) 'folder'))
         [void]$menu.Items.Add((New-MenuItem 'Удалить…' ([string][char]0xE74D) 'delete' '#FF8A8A'))
     }
     $menu.PlacementTarget = $button
-    $menu.Placement = 'Bottom'
-    $menu.HorizontalOffset = -150
+    $menu.Placement = [Windows.Controls.Primitives.PlacementMode]::Bottom
+    $menu.HorizontalOffset = -148
+    $menu.VerticalOffset = 4
+    $button.ContextMenu = $menu
+    $script:ActiveMenu = $menu
+    $menu.Add_Closed({
+        param($s, $e)
+        if ($s.PlacementTarget) { $s.PlacementTarget.ContextMenu = $null }
+        if ($script:ActiveMenu -eq $s) { $script:ActiveMenu = $null }
+        Render
+    })
     $menu.IsOpen = $true
 }
 
 function Invoke-MenuAction([string]$action) {
     $id = $script:MenuTarget
     if ($action -eq 'stats') { Show-Stats $id; return }
+    if ($action -eq 'settings') { Show-AccountSettings $id; return }
     if ($id -eq '__main__') {
         switch ($action) {
             'stop'   { Stop-Main }
@@ -1179,6 +1581,7 @@ function Invoke-MenuAction([string]$action) {
     if (-not $p) { return }
     switch ($action) {
         'stop'   { Invoke-Stop $id }
+        'browser' { Invoke-Browser $id }
         'desc'   { Show-Dialog -Title 'Подпись профиля' -Text "Как подписать «$id» в списке, например почта аккаунта." -OkText 'Сохранить' -InputValue $p.Desc -Action @{ Kind = 'desc'; Name = $id } }
         'logs'   {
             $logs = Join-Path $p.Dir 'data\logs'
@@ -1234,31 +1637,53 @@ function Get-AgyDir([string]$id) {
     return $null
 }
 
-function Start-Stats([string]$id) {
+function Get-StatsTargets([string]$id) {
+    if ($id -eq '__all__') {
+        $ids = if ($script:Order.Count) { @($script:Order) } else { @('__main__') + @($script:Profiles | ForEach-Object { $_.Name }) }
+        $out = @()
+        foreach ($aid in $ids) {
+            $d = Get-AgyDir $aid
+            if ($d -and (Test-Path $d)) { $out += "$aid=$d" }
+        }
+        return $out
+    }
     $dir = Get-AgyDir $id
+    if ($dir -and (Test-Path $dir)) { return @($dir) }
+    return @()
+}
+
+function Start-Stats([string]$id) {
+    $targets = @(Get-StatsTargets $id)
     $script:StatsError = ''
-    if (-not $dir -or -not (Test-Path $dir)) {
-        $script:StatsData[$id] = [pscustomobject]@{ conversations = 0; rows = @(); activity = @(); convs = @(); At = Get-Date }
+    if (-not $targets.Count) {
+        $script:StatsData[$id] = [pscustomobject]@{ conversations = 0; rows = @(); acc_rows = @(); activity = @(); convs = @(); At = Get-Date }
     } elseif (-not (Test-Path $script:StatsPy)) {
         $script:StatsError = 'Рядом с загрузчиком нет stats.py.'
     } else {
-        $script:StatsLoading = (Start-BgCommand 'stats' $id ('"' + $script:Python + '" -I "' + $script:StatsPy + '" "' + $dir + '"'))
+        $argStr = ($targets | ForEach-Object { '"' + ([string]$_).Replace('"', '') + '"' }) -join ' '
+        $script:StatsLoading = (Start-BgCommand 'stats' $id ('"' + $script:Python + '" -I "' + $script:StatsPy + '" ' + $argStr))
     }
     Render-Stats
 }
 
 function Show-Stats([string]$id) {
     $script:StatsKey = $id
-    $inf = $script:Info[$id]
-    $email = if ($inf) { [string]$inf.Email } else { '' }
-    if ($id -eq '__main__') { $title = 'Основной' }
-    else {
-        $title = $id
-        $p = $script:Profiles | Where-Object { $_.Name -eq $id } | Select-Object -First 1
-        if ($p -and $p.Email) { $email = $p.Email }
+    if ($id -eq '__all__') {
+        $count = 1 + $script:Profiles.Count
+        $StatsTitle.Text = 'Статистика · Все аккаунты'
+        $StatsSub.Text = "$count $(Get-Plural $count 'аккаунт' 'аккаунта' 'аккаунтов') · общая сводка"
+    } else {
+        $inf = $script:Info[$id]
+        $email = if ($inf) { [string]$inf.Email } else { '' }
+        if ($id -eq '__main__') { $title = Get-AccountTitle '__main__' }
+        else {
+            $title = $id
+            $p = $script:Profiles | Where-Object { $_.Name -eq $id } | Select-Object -First 1
+            if ($p -and $p.Email) { $email = $p.Email }
+        }
+        $StatsTitle.Text = "Статистика · $title"
+        $StatsSub.Text = if ($email) { $email } else { 'Локальная история разговоров' }
     }
-    $StatsTitle.Text = "Статистика · $title"
-    $StatsSub.Text = if ($email) { $email } else { 'Локальная история разговоров' }
     $StatsOverlay.Visibility = 'Visible'
     $cached = $script:StatsData[$id]
     if (-not $cached -or ((Get-Date) - $cached.At).TotalSeconds -gt 30) { Start-Stats $id } else { Render-Stats }
@@ -1370,6 +1795,55 @@ function Render-Stats {
 "@)
     }
 
+    # по аккаунтам (в режиме общей статистики)
+    if ($script:StatsKey -eq '__all__' -and $data.PSObject.Properties['acc_rows']) {
+        $accs = @{}
+        foreach ($ar in @($data.acc_rows | Where-Object { $_ -and $_.d -ge $fromStr })) {
+            if (-not $accs.ContainsKey($ar.a)) {
+                $accs[$ar.a] = [pscustomobject]@{ A = [string]$ar.a; N = 0.0; In = 0.0; Out = 0.0; Cache = 0.0; Gen = 0.0 }
+            }
+            $x = $accs[$ar.a]
+            $x.N += $ar.n; $x.In += $ar.'in'; $x.Out += $ar.out; $x.Cache += $ar.cache; $x.Gen += $ar.gen
+        }
+        $accList = @($accs.Values | Sort-Object { $_.In + $_.Cache + $_.Out } -Descending)
+        if ($accList.Count) {
+            $maxAccTok = ($accList | ForEach-Object { $_.In + $_.Cache + $_.Out } | Measure-Object -Maximum).Maximum
+            $accCards = Get-SectionXaml 'По аккаунтам'
+            foreach ($x in $accList) {
+                $tok = $x.In + $x.Cache + $x.Out
+                $frac = if ($maxAccTok) { [math]::Max($tok / $maxAccTok, 0.002) } else { 0.002 }
+                $aName = if ($x.A -eq '__main__') {
+                    $mt = Get-AccountTitle '__main__'
+                    if ($mt -eq 'Основной') { 'Основной' } else { "$mt · Основной" }
+                } else { $x.A }
+                $aLine = "$(Format-Num $x.N) $(Get-Plural ([int]$x.N) 'запрос' 'запроса' 'запросов') · вход $(Format-Num $x.In) · из кеша $(Format-Num $x.Cache) · выход $(Format-Num $x.Out) · генерация $(Format-Secs $x.Gen)"
+                $accCards += @"
+<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+  <StackPanel>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock Text="$(Esc $aName)" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Grid.Column="1" Text="$(Esc "$(Format-Num $tok) токенов")" Foreground="#C9C9CF" Margin="8,0,0,0"/>
+    </Grid>
+    <Grid Height="5" Margin="0,8,0,8">
+      <Border CornerRadius="2.5" Background="#2A2A31"/>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="$($frac.ToString('0.###', $inv))*"/>
+          <ColumnDefinition Width="$((1.0 - $frac + 0.0001).ToString('0.####', $inv))*"/>
+        </Grid.ColumnDefinitions>
+        <Border CornerRadius="2.5" Background="#5FD3A5"/>
+      </Grid>
+    </Grid>
+    <TextBlock Text="$(Esc $aLine)" FontSize="11.5" Foreground="#9A9AA2" TextWrapping="Wrap"/>
+  </StackPanel>
+</Border>
+"@
+            }
+            Add-StatsXaml $accCards
+        }
+    }
+
     # по моделям
     $list = @($models.Values | Sort-Object { $_.In + $_.Cache + $_.Out } -Descending)
     if (-not $list.Count) {
@@ -1441,6 +1915,7 @@ function Confirm-Dialog {
     switch ($a.Kind) {
         'delete' { [void](Invoke-Pgrav 'delete' $a.Name @('delete', $a.Name, '-f')) }
         'desc'   { Set-Description $a.Name $DialogInput.Text }
+        'badge'  { Set-Badge $a.Name $DialogInput.Text }
         'closeall' { Stop-All }
     }
     $script:DialogAction = $null
@@ -1503,7 +1978,8 @@ foreach ($n in 'Header', 'Logo', 'Subtitle', 'BtnMin', 'BtnClose', 'List', 'BtnN
                'Toast', 'ToastText', 'CreateOverlay', 'NewName', 'NewDesc', 'ModeClean', 'ModeInherit', 'ModeClone',
                'ClonePanel', 'NewLaunch', 'NewError', 'NewCancel', 'NewOk',
                'DialogOverlay', 'DialogTitle', 'DialogText', 'DialogInput', 'DialogCancel', 'DialogOk',
-               'BtnStopAll', 'StatsOverlay', 'StatsHeader', 'StatsBack', 'StatsTitle', 'StatsSub', 'StatsRefresh', 'StatsBody',
+               'AccountOverlay', 'AccTitle', 'AccBadge', 'QOptG5h', 'QOptGWeek', 'QOptO5h', 'QOptOWeek', 'AccCancel', 'AccSave',
+               'BtnStatsAll', 'BtnStopAll', 'StatsOverlay', 'StatsHeader', 'StatsBack', 'StatsTitle', 'StatsSub', 'StatsRefresh', 'StatsBody',
                'PeriodToday', 'Period7', 'Period30', 'PeriodAll') {
     Set-Variable -Name $n -Value $Window.FindName($n) -Scope Script
 }
@@ -1515,6 +1991,79 @@ $winIcon = if (Test-Path $ownIcon) { [Windows.Media.Imaging.BitmapFrame]::Create
 if ($winIcon) { $Logo.Source = $winIcon; $Window.Icon = $winIcon }
 
 $Header.Add_MouseLeftButtonDown({ try { $Window.DragMove() } catch {} })
+
+$List.Add_PreviewMouseMove({
+    param($s, $e)
+    $d = $script:Drag
+    if (-not $d) { return }
+    if ($e.LeftButton -ne 'Pressed') { End-Drag $false; return }
+    $posY = $e.GetPosition($List).Y
+    if (-not $d.Active) {
+        if ([math]::Abs($posY - $d.StartY) -lt 6) { return }
+        $children = @($List.Children)
+        if ($children.Count -le 1) { $script:Drag = $null; return }
+        $startIdx = $children.IndexOf($d.Card)
+        if ($startIdx -lt 0) { $script:Drag = $null; return }
+
+        $tops = @(); $heights = @(); $mids = @(); $slots = @()
+        foreach ($c in $children) {
+            $top = $c.TransformToAncestor($List).Transform([Windows.Point]::new(0, 0)).Y
+            $h = $c.ActualHeight
+            $tops += $top
+            $heights += $h
+            $mids += ($top + $h / 2.0)
+            $slots += ($h + $c.Margin.Top + $c.Margin.Bottom)
+            $c.RenderTransform = New-Object Windows.Media.TranslateTransform
+        }
+        $d.Active = $true
+        $d.Children = $children
+        $d.StartIndex = $startIdx
+        $d.TargetIndex = $startIdx
+        $d.Tops = $tops
+        $d.Heights = $heights
+        $d.Mids = $mids
+        $d.Slots = $slots
+        $d.MinDy = -$tops[$startIdx]
+        $d.MaxDy = ($tops[-1] + $heights[-1]) - ($tops[$startIdx] + $heights[$startIdx])
+
+        [Windows.Controls.Panel]::SetZIndex($d.Card, 100)
+        $d.Card.Opacity = 0.92
+        $d.Card.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+        $d.Card.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#25252D'))
+        $List.Cursor = [Windows.Input.Cursors]::SizeNS
+        [void]$List.CaptureMouse()
+    }
+
+    $dy = [math]::Max($d.MinDy, [math]::Min($d.MaxDy, $posY - $d.StartY))
+    $d.Card.RenderTransform.Y = $dy
+
+    $startIdx = $d.StartIndex
+    $n = $d.Children.Count
+    $dragCenter = $d.Mids[$startIdx] + $dy
+    $target = $startIdx
+    for ($i = 0; $i -lt $n; $i++) {
+        if ($i -lt $startIdx -and $dragCenter -lt $d.Mids[$i]) {
+            if ($i -lt $target) { $target = $i }
+        } elseif ($i -gt $startIdx -and $dragCenter -gt $d.Mids[$i]) {
+            if ($i -gt $target) { $target = $i }
+        }
+    }
+    if ($target -ne $d.TargetIndex) {
+        $d.TargetIndex = $target
+        $slotH = $d.Slots[$startIdx]
+        $dur = [TimeSpan]::FromMilliseconds(110)
+        for ($i = 0; $i -lt $n; $i++) {
+            if ($i -eq $startIdx) { continue }
+            $shift = 0.0
+            if ($target -lt $startIdx -and $i -ge $target -and $i -lt $startIdx) { $shift = $slotH }
+            elseif ($target -gt $startIdx -and $i -gt $startIdx -and $i -le $target) { $shift = -$slotH }
+            $anim = New-Object Windows.Media.Animation.DoubleAnimation($shift, $dur)
+            $d.Children[$i].RenderTransform.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $anim)
+        }
+    }
+})
+$List.Add_PreviewMouseLeftButtonUp({ param($s, $e) if ($script:Drag -and $script:Drag.Active) { $e.Handled = $true }; End-Drag $true })
+$List.Add_LostMouseCapture({ End-Drag $false })
 $BtnMin.Add_Click({ $Window.WindowState = 'Minimized' })
 $BtnClose.Add_Click({ $Window.Close() })
 $BtnNew.Add_Click({ Show-Create })
@@ -1523,6 +2072,7 @@ $BtnFolder.Add_Click({ if (Test-Path $script:ProfilesDir) { Start-Process explor
 $BtnDoctor.Add_Click({
     if (Invoke-Pgrav 'doctor' '' @('doctor', '--fix')) { $BtnDoctor.IsEnabled = $false; Show-Toast 'Проверяем профили…' }
 })
+$BtnStatsAll.Add_Click({ Show-Stats '__all__' })
 $BtnStopAll.Add_Click({
     $names = @()
     if ((Get-State '__main__') -eq 'running') { $names += 'Основной' }
@@ -1544,18 +2094,23 @@ $NewCancel.Add_Click({ $CreateOverlay.Visibility = 'Collapsed' })
 $NewOk.Add_Click({ Submit-Create })
 $DialogCancel.Add_Click({ $DialogOverlay.Visibility = 'Collapsed'; $script:DialogAction = $null })
 $DialogOk.Add_Click({ Confirm-Dialog })
+$AccCancel.Add_Click({ $AccountOverlay.Visibility = 'Collapsed'; $script:SettingsTarget = $null })
+$AccSave.Add_Click({ Save-AccountSettings })
 
 $Window.Add_PreviewKeyDown({
     param($s, $e)
     if ($e.Key -eq 'Escape') {
-        if ($DialogOverlay.Visibility -eq 'Visible') { $DialogOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
+        if ($script:Drag -and $script:Drag.Active) { End-Drag $false; $e.Handled = $true }
+        elseif ($DialogOverlay.Visibility -eq 'Visible') { $DialogOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
+        elseif ($AccountOverlay.Visibility -eq 'Visible') { $AccountOverlay.Visibility = 'Collapsed'; $script:SettingsTarget = $null; $e.Handled = $true }
         elseif ($CreateOverlay.Visibility -eq 'Visible') { $CreateOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
         elseif ($StatsOverlay.Visibility -eq 'Visible') { $StatsOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
     } elseif ($e.Key -eq 'Return') {
         if ($DialogOverlay.Visibility -eq 'Visible') { Confirm-Dialog; $e.Handled = $true }
+        elseif ($AccountOverlay.Visibility -eq 'Visible') { Save-AccountSettings; $e.Handled = $true }
         elseif ($CreateOverlay.Visibility -eq 'Visible' -and $NewOk.IsEnabled) { Submit-Create; $e.Handled = $true }
     } elseif ($e.Key -eq 'N' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        if ($DialogOverlay.Visibility -ne 'Visible') { Show-Create; $e.Handled = $true }
+        if ($DialogOverlay.Visibility -ne 'Visible' -and $AccountOverlay.Visibility -ne 'Visible') { Show-Create; $e.Handled = $true }
     }
 })
 
@@ -1616,16 +2171,19 @@ if ($Snapshot) {
     switch ($SnapshotView) {
         'create' { Show-Create; $ModeClone.IsChecked = $true; $NewName.Text = 'work'; $NewError.Text = 'Пример ошибки'; $NewError.Visibility = 'Visible' }
         'delete' { $script:MenuTarget = 'second'; Invoke-MenuAction 'delete' }
+        'settings' { Show-AccountSettings '__main__' }
         'toast'  { Show-Toast 'Профиль «work» создан. Войдите в Google в открывшемся окне.' }
         'closeall' { $script:MainPids = @(1); Render; $BtnStopAll.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
         { $_ -like 'stats*' } {
-            # stats, stats-7, stats-second, ...
+            # stats, stats-all, stats-7, stats-7-__all__, stats-all-second, ...
             $parts = $_ -split '-'
-            $key = if ($parts.Count -gt 2) { $parts[2] } else { '__main__' }
-            $raw = (& $script:Python -I $script:StatsPy (Get-AgyDir $key)) -join ''
+            $key = if ($_ -eq 'stats-all') { '__all__' } elseif ($parts.Count -gt 2) { $parts[2] } else { '__main__' }
+            $period = if ($_ -ne 'stats-all' -and $parts.Count -gt 1 -and $parts[1]) { $parts[1] } else { '' }
+            $targets = @(Get-StatsTargets $key)
+            $raw = if ($targets.Count) { (& $script:Python -I $script:StatsPy @targets) -join '' } else { '{"conversations":0,"rows":[],"acc_rows":[],"activity":[],"convs":[]}' }
             $d = $raw | ConvertFrom-Json; $d | Add-Member -NotePropertyName At -NotePropertyValue (Get-Date)
             $script:StatsData[$key] = $d
-            if ($parts.Count -gt 1 -and $parts[1]) { $script:StatsPeriod = $parts[1]; ($PeriodToday, $Period7, $Period30, $PeriodAll | Where-Object { $_.Tag -eq $parts[1] }).IsChecked = $true }
+            if ($period) { $script:StatsPeriod = $period; ($PeriodToday, $Period7, $Period30, $PeriodAll | Where-Object { $_.Tag -eq $period }).IsChecked = $true }
             Show-Stats $key
             $Window.Height = 1100   # в снимке видно всё содержимое без прокрутки
         }
