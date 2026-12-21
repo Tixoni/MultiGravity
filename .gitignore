@@ -3,6 +3,8 @@ __pycache__/
 *.log
 .vscode/
 .idea/
+.horizon-cache/
+Microsoft/
 Thumbs.db
 desktop.ini
 multigravity.ico
