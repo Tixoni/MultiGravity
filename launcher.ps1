@@ -58,12 +58,18 @@ $script:LsPorts     = @{}      # pid language server -> HTTP-порт
 $script:QuotaPS     = $null
 $script:QuotaAsync  = $null
 $script:QuotaAt     = [datetime]::MinValue
+$script:CodexQuotaPS    = $null
+$script:CodexQuotaAsync = $null
+$script:CodexQuotaAt    = [datetime]::MinValue
+$script:CodexQuotaLive  = @{}
 $script:ModelLabels = @{}      # MODEL_* -> «Gemini 3.8 Flash (High)», из GetUserStatus
 $script:StatsData   = @{}      # id -> результат stats.py
 $script:StatsKey    = $null
 $script:StatsPeriod = 'all'
 $script:StatsLoading = $false
 $script:StatsError  = ''
+$script:StatsSelectedDay = $null
+$script:StatsDayContext  = $null
 $script:Jobs        = New-Object System.Collections.ArrayList
 $script:StatusPS    = $null
 $script:StatusAsync = $null
@@ -75,12 +81,26 @@ $script:ActiveMenu  = $null
 $script:DialogAction = $null
 $script:SettingsTarget = $null
 $script:SettingsTags = @()
+$script:SettingsColor = ''
+$script:SettingsDefaultColor = ''
+$script:SettingsInitial = ''
+$script:SettingsBadgeColors = @{}
+$script:SettingsSelectedTag = ''
 $script:Order       = @()      # порядок аккаунтов в списке (id)
 $script:Badges      = @{}      # id -> массив ярлыков
+$script:BadgeColors = @{}      # tagName -> '#RRGGBB' (цвет ярлыка)
+$script:Colors      = @{}      # id -> '#RRGGBB' (цвет иконки аккаунта)
 $script:QuotaPrefs  = @{}      # id -> массив отображаемых полос лимитов
 $script:Drag        = $null    # состояние перетаскивания карточки
+$script:TagDrag     = $null    # состояние перетаскивания ярлыка
+$script:RefreshAnim = @{
+    main  = @{ Phase = 'idle'; StartedAt = $null; DoneUntil = $null }
+    stats = @{ Phase = 'idle'; StartedAt = $null; DoneUntil = $null }
+}
 $script:DefaultQuotaIds = @('gemini-5h', '3p-5h')
+$script:DefaultCodexQuotaIds = @('codex-5h', 'codex-weekly')
 $script:Provider    = 'gemini' # 'gemini' | 'codex'
+$script:EnabledServices = @('gemini', 'codex')
 $script:SavedHeight = 0.0
 $script:CodexBin    = ''       # пользовательский путь к Codex.exe (если задан вручную)
 $script:CodexApp    = $null    # кеш обнаружения Codex Desktop (MSIX или .exe)
@@ -171,6 +191,17 @@ $WindowXaml = @'
       </Style.Triggers>
     </Style>
 
+    <Style x:Key="DayBarCell" TargetType="Border">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="#25252E"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
     <Style x:Key="Input" TargetType="TextBox">
       <Setter Property="Foreground" Value="#ECECEE"/>
       <Setter Property="CaretBrush" Value="#ECECEE"/>
@@ -217,14 +248,14 @@ $WindowXaml = @'
     <Style x:Key="ProviderTab" TargetType="RadioButton">
       <Setter Property="Foreground" Value="#8E8E96"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" Padding="9,4">
+            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" Padding="11,5">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{TemplateBinding Tag}" Opacity="0.4" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{TemplateBinding Tag}" Opacity="0.45" Margin="0,0,6,0" VerticalAlignment="Center"/>
                 <ContentPresenter VerticalAlignment="Center"/>
               </StackPanel>
             </Border>
@@ -257,14 +288,52 @@ $WindowXaml = @'
               <Border x:Name="Track" Width="34" Height="20" CornerRadius="10" Background="#2E2E35">
                 <Ellipse x:Name="Knob" Width="14" Height="14" Fill="#A0A0A8" HorizontalAlignment="Left" Margin="3,0,0,0"/>
               </Border>
-              <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
+              <ContentPresenter x:Name="Cp" Margin="10,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
             <ControlTemplate.Triggers>
+              <Trigger Property="Content" Value="{x:Null}">
+                <Setter TargetName="Cp" Property="Visibility" Value="Collapsed"/>
+              </Trigger>
               <Trigger Property="IsChecked" Value="True">
                 <Setter TargetName="Track" Property="Background" Value="#8AA4FF"/>
                 <Setter TargetName="Knob" Property="Fill" Value="#0F1220"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ServiceCheck" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#9A9AA2"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,8,4"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Bd" Background="#1B1B20" BorderBrush="#2C2C34" BorderThickness="1" CornerRadius="8" Padding="9,5">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border x:Name="Box" Width="14" Height="14" CornerRadius="4" Background="#141418" BorderBrush="#464652" BorderThickness="1" Margin="0,0,7,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" FontWeight="Bold" Foreground="#0F1220" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </Border>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#23232A"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#21222B"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Setter TargetName="Box" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                <Setter Property="Foreground" Value="#F2F2F6"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -347,6 +416,7 @@ $WindowXaml = @'
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
           <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -357,38 +427,51 @@ $WindowXaml = @'
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
           <Border Width="34" Height="34" CornerRadius="10" Background="#1E1E23" BorderBrush="#2A2A31" BorderThickness="1" VerticalAlignment="Center">
             <Image x:Name="Logo" Margin="6"/>
           </Border>
-          <StackPanel Grid.Column="1" Margin="10,0,4,0" VerticalAlignment="Center">
+          <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
             <TextBlock Text="MultiGravity" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock x:Name="Subtitle" Text="Аккаунты" FontSize="12" Foreground="#8E8E96" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
-          <Border x:Name="ProviderSwitch" Grid.Column="2" CornerRadius="9" Background="#1A1A1F" BorderBrush="#282830" BorderThickness="1" Padding="2" Margin="4,0,6,0" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal">
-              <RadioButton x:Name="TabGemini" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Gemini" IsChecked="True" ToolTip="Аккаунты Antigravity / Gemini (Ctrl+1)">
-                <RadioButton.Tag><SolidColorBrush Color="#8AA4FF"/></RadioButton.Tag>
-              </RadioButton>
-              <RadioButton x:Name="TabCodex" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Codex" ToolTip="Окружения Codex Desktop (Ctrl+2)">
-                <RadioButton.Tag><SolidColorBrush Color="#5FD3A5"/></RadioButton.Tag>
-              </RadioButton>
-            </StackPanel>
-          </Border>
-          <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="BtnMin" Style="{StaticResource IconBtn}" Content="&#xE921;" ToolTip="Свернуть"/>
             <Button x:Name="BtnClose" Style="{StaticResource IconBtn}" Content="&#xE8BB;" ToolTip="Закрыть"/>
           </StackPanel>
         </Grid>
 
+        <!-- Панель переключения сервисов -->
+        <Border x:Name="ProviderBar" Grid.Row="1" Margin="14,0,14,8">
+          <Border x:Name="ProviderSwitch" CornerRadius="10" Background="#18181D" BorderBrush="#26262E" BorderThickness="1" Padding="3" HorizontalAlignment="Left">
+            <WrapPanel Orientation="Horizontal">
+              <RadioButton x:Name="TabGemini" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Gemini" IsChecked="True" Margin="0,0,2,0" ToolTip="Аккаунты Antigravity / Gemini (Ctrl+1)">
+                <RadioButton.Tag><SolidColorBrush Color="#8AA4FF"/></RadioButton.Tag>
+              </RadioButton>
+              <RadioButton x:Name="TabCodex" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Codex" ToolTip="Окружения Codex Desktop (Ctrl+2)">
+                <RadioButton.Tag><SolidColorBrush Color="#5FD3A5"/></RadioButton.Tag>
+              </RadioButton>
+            </WrapPanel>
+          </Border>
+        </Border>
+
+        <!-- Полоса прогресса обновления (главный экран) -->
+        <Border x:Name="MainProgressWrap" Grid.Row="2" Height="2" Margin="16,0,16,0" VerticalAlignment="Top"
+                CornerRadius="1" Background="#1D1D24" ClipToBounds="True" Visibility="Collapsed" Panel.ZIndex="10">
+          <Border x:Name="MainProgressPill" Width="150" Height="2" CornerRadius="1" HorizontalAlignment="Left">
+            <Border.RenderTransform>
+              <TranslateTransform x:Name="MainProgressTrans" X="-160"/>
+            </Border.RenderTransform>
+          </Border>
+        </Border>
+
         <!-- Список аккаунтов -->
-        <ScrollViewer Grid.Row="1" Margin="14,4,8,0" Padding="0,0,6,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer Grid.Row="2" Margin="14,4,8,0" Padding="0,0,6,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel x:Name="List"/>
         </ScrollViewer>
 
         <!-- Низ -->
-        <Border Grid.Row="2" BorderBrush="#202026" BorderThickness="0,1,0,0" Padding="14,10,10,14">
+        <Border Grid.Row="3" BorderBrush="#202026" BorderThickness="0,1,0,0" Padding="14,10,10,14">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
@@ -405,21 +488,34 @@ $WindowXaml = @'
               <Button x:Name="BtnStatsAll" Style="{StaticResource IconBtn}" Content="&#xE9D2;" ToolTip="Общая статистика по всем аккаунтам"/>
               <Button x:Name="BtnStopAll" Style="{StaticResource IconBtn}" Content="&#xE7E8;" ToolTip="Закрыть все сессии"/>
               <Button x:Name="BtnDoctor" Style="{StaticResource IconBtn}" Content="&#xE90F;" ToolTip="Проверить и починить профили (pgrav doctor --fix)"/>
-              <Button x:Name="BtnCodexPath" Style="{StaticResource IconBtn}" Content="&#xE713;" ToolTip="Путь к приложению Codex" Visibility="Collapsed"/>
               <Button x:Name="BtnFolder" Style="{StaticResource IconBtn}" Content="&#xE8B7;" ToolTip="Папка профилей"/>
-              <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" Content="&#xE72C;" ToolTip="Обновить"/>
+              <Button x:Name="BtnSettings" Style="{StaticResource IconBtn}" Content="&#xE713;" ToolTip="Настройки"/>
+              <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" ToolTip="Обновить">
+                <Grid Width="32" Height="32">
+                  <Border x:Name="BtnRefreshRing" CornerRadius="8" Background="#1E2744" BorderBrush="#8AA4FF" BorderThickness="1" Opacity="0"/>
+                  <TextBlock x:Name="BtnRefreshIcon" Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="12"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock.RenderTransform>
+                      <TransformGroup>
+                        <ScaleTransform x:Name="BtnRefreshScale" ScaleX="1" ScaleY="1"/>
+                        <RotateTransform x:Name="BtnRefreshRot" Angle="0"/>
+                      </TransformGroup>
+                    </TextBlock.RenderTransform>
+                  </TextBlock>
+                </Grid>
+              </Button>
             </StackPanel>
           </Grid>
         </Border>
 
         <!-- Уведомление -->
-        <Border x:Name="Toast" Grid.RowSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,64"
+        <Border x:Name="Toast" Grid.RowSpan="4" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,64"
                 Background="#25252B" BorderBrush="#34343C" BorderThickness="1" CornerRadius="10" Padding="12,8" Visibility="Collapsed">
           <TextBlock x:Name="ToastText" TextWrapping="Wrap" MaxWidth="360" FontSize="12.5"/>
         </Border>
 
         <!-- Статистика аккаунта -->
-        <Border x:Name="StatsOverlay" Grid.RowSpan="3" Background="#141417" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="StatsOverlay" Grid.RowSpan="4" Background="#141417" CornerRadius="16" Visibility="Collapsed">
           <Grid Margin="16,14,8,12">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/>
@@ -437,14 +533,45 @@ $WindowXaml = @'
                 <TextBlock x:Name="StatsTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <TextBlock x:Name="StatsSub" FontSize="12" Foreground="#8E8E96" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
-              <Button x:Name="StatsRefresh" Grid.Column="2" Style="{StaticResource IconBtn}" Content="&#xE72C;" ToolTip="Пересчитать" VerticalAlignment="Top" Margin="0,0,2,0"/>
+              <Button x:Name="StatsRefresh" Grid.Column="2" Style="{StaticResource IconBtn}" ToolTip="Пересчитать" VerticalAlignment="Top" Margin="0,0,2,0">
+                <Grid Width="32" Height="32">
+                  <Border x:Name="StatsRefreshRing" CornerRadius="8" Background="#1E2744" BorderBrush="#8AA4FF" BorderThickness="1" Opacity="0"/>
+                  <TextBlock x:Name="StatsRefreshIcon" Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="12"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock.RenderTransform>
+                      <TransformGroup>
+                        <ScaleTransform x:Name="StatsRefreshScale" ScaleX="1" ScaleY="1"/>
+                        <RotateTransform x:Name="StatsRefreshRot" Angle="0"/>
+                      </TransformGroup>
+                    </TextBlock.RenderTransform>
+                  </TextBlock>
+                </Grid>
+              </Button>
             </Grid>
-            <WrapPanel Grid.Row="1" Margin="2,12,0,4">
-              <RadioButton x:Name="PeriodToday" GroupName="period" Style="{StaticResource Chip}" Content="Сегодня" Tag="today"/>
-              <RadioButton x:Name="Period7" GroupName="period" Style="{StaticResource Chip}" Content="7 дней" Tag="7"/>
-              <RadioButton x:Name="Period30" GroupName="period" Style="{StaticResource Chip}" Content="30 дней" Tag="30"/>
-              <RadioButton x:Name="PeriodAll" GroupName="period" Style="{StaticResource Chip}" Content="Всё время" Tag="all" IsChecked="True"/>
-            </WrapPanel>
+            <StackPanel Grid.Row="1" Margin="2,12,0,2">
+              <WrapPanel>
+                <RadioButton x:Name="PeriodToday" GroupName="period" Style="{StaticResource Chip}" Content="Сегодня" Tag="today"/>
+                <RadioButton x:Name="Period7" GroupName="period" Style="{StaticResource Chip}" Content="7 дней" Tag="7"/>
+                <RadioButton x:Name="Period30" GroupName="period" Style="{StaticResource Chip}" Content="30 дней" Tag="30"/>
+                <RadioButton x:Name="PeriodAll" GroupName="period" Style="{StaticResource Chip}" Content="Всё время" Tag="all" IsChecked="True"/>
+              </WrapPanel>
+              <WrapPanel x:Name="StatsServicesRow" Orientation="Horizontal" Margin="0,2,0,2" Visibility="Collapsed">
+                <CheckBox x:Name="SvcGemini" Style="{StaticResource ServiceCheck}" Content="Gemini" IsChecked="True" ToolTip="Учитывать аккаунты Antigravity / Gemini">
+                  <CheckBox.Tag><SolidColorBrush Color="#8AA4FF"/></CheckBox.Tag>
+                </CheckBox>
+                <CheckBox x:Name="SvcCodex" Style="{StaticResource ServiceCheck}" Content="Codex (GPT)" IsChecked="True" ToolTip="Учитывать окружения Codex / GPT">
+                  <CheckBox.Tag><SolidColorBrush Color="#5FD3A5"/></CheckBox.Tag>
+                </CheckBox>
+              </WrapPanel>
+            </StackPanel>
+            <Border x:Name="StatsProgressWrap" Grid.Row="2" Height="2" Margin="2,0,10,0" VerticalAlignment="Top"
+                    CornerRadius="1" Background="#1D1D24" ClipToBounds="True" Visibility="Collapsed" Panel.ZIndex="10">
+              <Border x:Name="StatsProgressPill" Width="150" Height="2" CornerRadius="1" HorizontalAlignment="Left">
+                <Border.RenderTransform>
+                  <TranslateTransform x:Name="StatsProgressTrans" X="-160"/>
+                </Border.RenderTransform>
+              </Border>
+            </Border>
             <ScrollViewer Grid.Row="2" Margin="0,4,0,0" Padding="2,0,8,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel x:Name="StatsBody"/>
             </ScrollViewer>
@@ -452,7 +579,7 @@ $WindowXaml = @'
         </Border>
 
         <!-- Новый аккаунт -->
-        <Border x:Name="CreateOverlay" Grid.RowSpan="3" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="CreateOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
           <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <TextBlock Text="Новый аккаунт" FontSize="16" FontWeight="SemiBold"/>
@@ -487,7 +614,7 @@ $WindowXaml = @'
         </Border>
 
         <!-- Диалог: подтверждение / ввод -->
-        <Border x:Name="DialogOverlay" Grid.RowSpan="3" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="DialogOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
           <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <TextBlock x:Name="DialogTitle" FontSize="16" FontWeight="SemiBold"/>
@@ -502,41 +629,86 @@ $WindowXaml = @'
         </Border>
 
         <!-- Настройки аккаунта -->
-        <Border x:Name="AccountOverlay" Grid.RowSpan="3" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="AccountOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
           <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
-            <StackPanel>
-              <TextBlock x:Name="AccTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Text="Ярлыки" Foreground="#8E8E96" FontSize="12" Margin="0,12,0,6"/>
-              <WrapPanel x:Name="AccTagsPanel" Margin="0,0,0,4"/>
-              <WrapPanel x:Name="AccQuickTags" Visibility="Collapsed" Margin="0,0,0,4"/>
-              <Grid Margin="0,2,0,0">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
+              <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="AccBadgeInput" Style="{StaticResource Input}"/>
-                <Button x:Name="AccBadgeAdd" Grid.Column="1" Style="{StaticResource SoftBtn}" Content="+" Width="36" Padding="0" Margin="6,0,0,0" FontSize="16" FontWeight="SemiBold" ToolTip="Добавить ярлык"/>
+                <Border x:Name="AccAvatarPreview" Width="32" Height="32" CornerRadius="9" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="AccAvatarInitial" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"/>
+                </Border>
+                <TextBlock x:Name="AccTitle" Grid.Column="1" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               </Grid>
-              <TextBlock Text="Введите название и нажмите + (или Enter). Нажмите × на плашке, чтобы удалить." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="0,4,0,14"/>
 
-              <StackPanel x:Name="AccQuotasSection">
-                <TextBlock Text="Панель лимитов" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
-                <CheckBox x:Name="QOptG5h" Style="{StaticResource Switch}" Content="5-часовой лимит · Google (Gemini)" Margin="0,0,0,8"/>
-                <CheckBox x:Name="QOptGWeek" Style="{StaticResource Switch}" Content="Недельный лимит · Google (Gemini)" Margin="0,0,0,8"/>
-                <CheckBox x:Name="QOptO5h" Style="{StaticResource Switch}" Content="5-часовой лимит · не-Google (Claude, GPT)" Margin="0,0,0,8"/>
-                <CheckBox x:Name="QOptOWeek" Style="{StaticResource Switch}" Content="Недельный лимит · не-Google (Claude, GPT)" Margin="0,0,0,4"/>
-              </StackPanel>
+              <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                  <TextBlock Text="Цвет иконки" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,6"/>
+                  <WrapPanel x:Name="AccColorsPanel" Margin="0,0,0,8"/>
 
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                  <TextBlock Text="Ярлыки" Foreground="#8E8E96" FontSize="12" Margin="0,4,0,6"/>
+                  <WrapPanel x:Name="AccTagsPanel" Background="Transparent" Margin="0,0,0,4"/>
+                  <Border x:Name="AccTagEditor" Visibility="Collapsed" Background="#16161B" BorderBrush="#2C2C36" BorderThickness="1" CornerRadius="9" Padding="10,8,10,4" Margin="0,0,0,8">
+                    <StackPanel>
+                      <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="AccTagEditorTitle" FontSize="11.5" Foreground="#B4B4BE" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                          <Button x:Name="AccTagMoveLeft" Style="{StaticResource IconBtn}" Width="24" Height="22" FontSize="10" Content="&#xE76B;" ToolTip="Сдвинуть левее"/>
+                          <Button x:Name="AccTagMoveRight" Style="{StaticResource IconBtn}" Width="24" Height="22" FontSize="10" Content="&#xE76C;" Margin="2,0,0,0" ToolTip="Сдвинуть правее"/>
+                        </StackPanel>
+                      </Grid>
+                      <WrapPanel x:Name="AccTagColorsPanel"/>
+                    </StackPanel>
+                  </Border>
+                  <WrapPanel x:Name="AccQuickTags" Visibility="Collapsed" Margin="0,0,0,4"/>
+                  <Grid Margin="0,2,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="AccBadgeInput" Style="{StaticResource Input}"/>
+                    <Button x:Name="AccBadgeAdd" Grid.Column="1" Style="{StaticResource SoftBtn}" Content="+" Width="36" Padding="0" Margin="6,0,0,0" FontSize="16" FontWeight="SemiBold" ToolTip="Добавить ярлык"/>
+                  </Grid>
+                  <TextBlock Text="Перетаскивайте ярлыки, чтобы менять порядок. Нажмите на ярлык для выбора цвета, × — удалить." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="0,4,0,14"/>
+
+                  <StackPanel x:Name="AccQuotasSection">
+                    <TextBlock Text="Панель лимитов" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+                    <StackPanel x:Name="AccQuotasGemini">
+                      <CheckBox x:Name="QOptG5h" Style="{StaticResource Switch}" Content="5-часовой лимит · Google (Gemini)" Margin="0,0,0,8"/>
+                      <CheckBox x:Name="QOptGWeek" Style="{StaticResource Switch}" Content="Недельный лимит · Google (Gemini)" Margin="0,0,0,8"/>
+                      <CheckBox x:Name="QOptO5h" Style="{StaticResource Switch}" Content="5-часовой лимит · не-Google (Claude, GPT)" Margin="0,0,0,8"/>
+                      <CheckBox x:Name="QOptOWeek" Style="{StaticResource Switch}" Content="Недельный лимит · не-Google (Claude, GPT)" Margin="0,0,0,4"/>
+                    </StackPanel>
+                    <StackPanel x:Name="AccQuotasCodex" Visibility="Collapsed">
+                      <CheckBox x:Name="QOptC5h" Style="{StaticResource Switch}" Content="5-часовой лимит · Codex (GPT)" Margin="0,0,0,8"/>
+                      <CheckBox x:Name="QOptCWeek" Style="{StaticResource Switch}" Content="Недельный лимит · Codex (GPT)" Margin="0,0,0,4"/>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+
+              <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                 <Button x:Name="AccCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
                 <Button x:Name="AccSave" Style="{StaticResource PrimaryBtn}" Content="Сохранить"/>
               </StackPanel>
-            </StackPanel>
+            </Grid>
           </Border>
         </Border>
 
         <!-- Codex: подключить существующее или создать новое окружение -->
-        <Border x:Name="CodexOverlay" Grid.RowSpan="3" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="CodexOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
           <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="520">
               <StackPanel>
@@ -594,8 +766,79 @@ $WindowXaml = @'
           </Border>
         </Border>
 
+        <!-- Настройки хаба -->
+        <Border x:Name="AppSettingsOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+            <StackPanel>
+              <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="32" Height="32" CornerRadius="9" Background="#23232B" BorderBrush="#33333E" BorderThickness="1" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13.5" Foreground="#C9C9CF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="Настройки" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock Text="Параметры хаба" FontSize="11.5" Foreground="#8E8E96" Margin="0,1,0,0"/>
+                </StackPanel>
+              </Grid>
+
+              <TextBlock Text="Отслеживаемые сервисы" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+
+              <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <Ellipse Width="8" Height="8" Fill="#8AA4FF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Text="Gemini" FontSize="13.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Аккаунты и профили Antigravity" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="AppSvcGemini" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,6">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Width="8" Height="8" Fill="#5FD3A5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                      <TextBlock Text="Codex" FontSize="13.5" FontWeight="SemiBold"/>
+                      <TextBlock Text="Окружения Codex Desktop (GPT)" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <CheckBox x:Name="AppSvcCodex" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Button x:Name="AppCodexPathBtn" Style="{StaticResource GhostBtn}" HorizontalAlignment="Left" Padding="4,4,8,2" Margin="14,6,0,0" ToolTip="Указать путь к Codex.exe вручную">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#8E8E96" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                      <TextBlock Text="Путь к приложению Codex…" FontSize="11.5" Foreground="#8E8E96" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+              </Border>
+
+              <TextBlock x:Name="AppSettingsHint" Text="Должен быть включён хотя бы один сервис." FontSize="11.5" Foreground="#E6B85C" Margin="2,4,0,0" Visibility="Collapsed"/>
+              <TextBlock Text="Отключённые сервисы скрываются из хаба, не опрашивают лимиты и не учитываются в общей статистике." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="2,6,0,0"/>
+
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <Button x:Name="AppSettingsCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
+                <Button x:Name="AppSettingsSave" Style="{StaticResource PrimaryBtn}" Content="Сохранить"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Border>
+
         <!-- Настройка пути к Codex Desktop -->
-        <Border x:Name="CodexAppOverlay" Grid.RowSpan="3" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="CodexAppOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
           <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <TextBlock Text="Приложение Codex Desktop" FontSize="16" FontWeight="SemiBold"/>
@@ -621,12 +864,12 @@ $WindowXaml = @'
         </Border>
 
         <!-- Вертикальное изменение высоты окна -->
-        <Thumb x:Name="ResizeTop" Grid.RowSpan="3" VerticalAlignment="Top" Height="6" Margin="18,0,18,0" Cursor="SizeNS" Panel.ZIndex="200">
+        <Thumb x:Name="ResizeTop" Grid.RowSpan="4" VerticalAlignment="Top" Height="6" Margin="18,0,18,0" Cursor="SizeNS" Panel.ZIndex="200">
           <Thumb.Template>
             <ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate>
           </Thumb.Template>
         </Thumb>
-        <Thumb x:Name="ResizeBottom" Grid.RowSpan="3" VerticalAlignment="Bottom" Height="10" Margin="18,0,18,0" Cursor="SizeNS" Panel.ZIndex="200" ToolTip="Потяните, чтобы изменить высоту окна">
+        <Thumb x:Name="ResizeBottom" Grid.RowSpan="4" VerticalAlignment="Bottom" Height="10" Margin="18,0,18,0" Cursor="SizeNS" Panel.ZIndex="200" ToolTip="Потяните, чтобы изменить высоту окна">
           <Thumb.Template>
             <ControlTemplate TargetType="Thumb">
               <Grid Background="Transparent">
@@ -663,7 +906,7 @@ $CardXaml = @'
     </Grid.RowDefinitions>
     <Grid Width="40" Height="40" VerticalAlignment="Center">
       <Border x:Name="Avatar" CornerRadius="11" Background="__COLOR__">
-        <TextBlock Text="__INITIAL__" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="#101014"/>
+        <TextBlock Text="__INITIAL__" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="__FG__"/>
       </Border>
       <Ellipse x:Name="Dot" Width="13" Height="13" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
                Stroke="#1B1B1F" StrokeThickness="2.5" Fill="#4A4A52"/>
@@ -714,8 +957,9 @@ $QuotaRowXaml = @'
 # --- вспомогательное ----------------------------------------------------------
 function Esc([string]$s) { [Security.SecurityElement]::Escape([string]$s) }
 
-function Get-Plural([int]$n, [string]$one, [string]$few, [string]$many) {
-    $m10 = $n % 10; $m100 = $n % 100
+function Get-Plural([int64]$n, [string]$one, [string]$few, [string]$many) {
+    $a = [math]::Abs($n)
+    $m10 = $a % 10; $m100 = $a % 100
     if ($m10 -eq 1 -and $m100 -ne 11) { return $one }
     if ($m10 -ge 2 -and $m10 -le 4 -and ($m100 -lt 12 -or $m100 -gt 14)) { return $few }
     return $many
@@ -734,6 +978,77 @@ function Get-ColorFor([string]$name) {
     $sum = 0
     foreach ($ch in $name.ToCharArray()) { $sum += [int]$ch }
     return $Palette[$sum % $Palette.Count]
+}
+
+function Get-AccountColor([string]$id, [string]$fallbackName) {
+    if ($id -and $script:Colors.ContainsKey($id)) {
+        $hex = [string]$script:Colors[$id]
+        if ($hex -match '^#[0-9A-Fa-f]{6}$') { return $hex }
+    }
+    return (Get-ColorFor $fallbackName)
+}
+
+function Get-ContrastFg([string]$hex) {
+    try {
+        $c = [Windows.Media.ColorConverter]::ConvertFromString($hex)
+        $luma = 0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B
+        if ($luma -lt 140) { return '#F4F4F6' }
+    } catch {}
+    return '#101014'
+}
+
+function Blend-Hex([int]$r1, [int]$g1, [int]$b1, [int]$r2, [int]$g2, [int]$b2, [double]$t) {
+    $r = [int][math]::Max(0, [math]::Min(255, [math]::Round($r1 + ($r2 - $r1) * $t)))
+    $g = [int][math]::Max(0, [math]::Min(255, [math]::Round($g1 + ($g2 - $g1) * $t)))
+    $b = [int][math]::Max(0, [math]::Min(255, [math]::Round($b1 + ($b2 - $b1) * $t)))
+    return ('#{0:X2}{1:X2}{2:X2}' -f $r, $g, $b)
+}
+
+function Get-BadgeStyle([string]$tag, $colorMap = $null) {
+    $map = if ($null -ne $colorMap) { $colorMap } else { $script:BadgeColors }
+    $hex = ''
+    if ($tag -and $map -and $map.ContainsKey($tag)) {
+        $cand = ([string]$map[$tag]).Trim()
+        if ($cand -match '^#[0-9A-Fa-f]{6}$') { $hex = $cand.ToUpperInvariant() }
+    }
+    if (-not $hex) {
+        return [pscustomobject]@{
+            Hex     = ''
+            Bg      = '#2C243B'
+            Border  = '#3F3356'
+            Fg      = '#C4A7FF'
+            CloseFg = '#9D83D6'
+            Dot     = '#B48CFF'
+        }
+    }
+    try {
+        $c = [Windows.Media.ColorConverter]::ConvertFromString($hex)
+        $bg = Blend-Hex 27 27 31 $c.R $c.G $c.B 0.22
+        $br = Blend-Hex 27 27 31 $c.R $c.G $c.B 0.46
+        $luma = 0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B
+        $wt = if ($luma -lt 185) { [math]::Max(0.18, [math]::Min(0.68, (205.0 - $luma) / 225.0)) } else { 0.12 }
+        $fg = Blend-Hex $c.R $c.G $c.B 255 255 255 $wt
+        $cf = [Windows.Media.ColorConverter]::ConvertFromString($fg)
+        $cb = [Windows.Media.ColorConverter]::ConvertFromString($bg)
+        $closeFg = Blend-Hex $cf.R $cf.G $cf.B $cb.R $cb.G $cb.B 0.26
+        return [pscustomobject]@{
+            Hex     = $hex
+            Bg      = $bg
+            Border  = $br
+            Fg      = $fg
+            CloseFg = $closeFg
+            Dot     = $hex
+        }
+    } catch {
+        return [pscustomobject]@{
+            Hex     = ''
+            Bg      = '#2C243B'
+            Border  = '#3F3356'
+            Fg      = '#C4A7FF'
+            CloseFg = '#9D83D6'
+            Dot     = '#B48CFF'
+        }
+    }
 }
 
 function Read-TextUtf8([string]$path) { [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8) }
@@ -755,6 +1070,10 @@ function Get-TokenEmail([string]$tokenFile) {
     } catch { return '' }
 }
 
+function Test-ServiceEnabled([string]$svc) {
+    return ($script:EnabledServices -contains $svc)
+}
+
 function Load-Cache {
     if (-not (Test-Path $script:CacheFile)) { return }
     try {
@@ -774,6 +1093,18 @@ function Load-Cache {
                     }
                     if ($vals.Count) { $script:Badges[$b.Name] = [object[]]$vals }
                 }
+            } elseif ($prop.Name -eq '__badge_colors__') {
+                $script:BadgeColors = @{}
+                foreach ($bc in $prop.Value.PSObject.Properties) {
+                    $hex = ([string]$bc.Value).Trim()
+                    if ($hex -match '^#[0-9A-Fa-f]{6}$') { $script:BadgeColors[$bc.Name] = $hex.ToUpperInvariant() }
+                }
+            } elseif ($prop.Name -eq '__colors__') {
+                $script:Colors = @{}
+                foreach ($c in $prop.Value.PSObject.Properties) {
+                    $hex = ([string]$c.Value).Trim()
+                    if ($hex -match '^#[0-9A-Fa-f]{6}$') { $script:Colors[$c.Name] = $hex.ToUpperInvariant() }
+                }
             } elseif ($prop.Name -eq '__jio__') {
                 # миграция старой метки __jio__ в __badges__
                 foreach ($j in @($prop.Value)) {
@@ -790,6 +1121,9 @@ function Load-Cache {
             } elseif ($prop.Name -eq '__provider__') {
                 $pv = [string]$prop.Value
                 if ($pv -eq 'gemini' -or $pv -eq 'codex') { $script:Provider = $pv }
+            } elseif ($prop.Name -eq '__enabled_services__') {
+                $svcs = @($prop.Value | ForEach-Object { ([string]$_).ToLowerInvariant().Trim() } | Where-Object { $_ -in 'gemini', 'codex' } | Select-Object -Unique)
+                if ($svcs.Count -gt 0) { $script:EnabledServices = $svcs }
             } elseif ($prop.Name -eq '__codex_bin__') {
                 $script:CodexBin = [string]$prop.Value
             } elseif ($prop.Name -eq '__codex_order__') {
@@ -827,9 +1161,21 @@ function Save-Cache {
             $okKey = if ($k -like 'codex:*') { (-not $script:CodexLoaded) -or ($keepCodex -contains $k) } else { (-not $script:ProfilesLoaded) -or ($keep -contains $k) }
             if ($okKey -and $arr.Count) { $badgesOut[$k] = [object[]]$arr }
         }
+        $badgeColorsOut = [ordered]@{}
+        foreach ($k in ($script:BadgeColors.Keys | Sort-Object)) {
+            $hex = ([string]$script:BadgeColors[$k]).Trim()
+            if ($k -and $hex -match '^#[0-9A-Fa-f]{6}$') { $badgeColorsOut[$k] = $hex.ToUpperInvariant() }
+        }
+        $colorsOut = [ordered]@{}
+        foreach ($k in ($script:Colors.Keys | Sort-Object)) {
+            $hex = ([string]$script:Colors[$k]).Trim()
+            $okKey = if ($k -like 'codex:*') { (-not $script:CodexLoaded) -or ($keepCodex -contains $k) } else { (-not $script:ProfilesLoaded) -or ($keep -contains $k) }
+            if ($okKey -and $hex -match '^#[0-9A-Fa-f]{6}$') { $colorsOut[$k] = $hex.ToUpperInvariant() }
+        }
         $qpOut = [ordered]@{}
         foreach ($k in ($script:QuotaPrefs.Keys | Sort-Object)) {
-            if ((-not $script:ProfilesLoaded) -or ($keep -contains $k)) { $qpOut[$k] = [object[]]@($script:QuotaPrefs[$k] | ForEach-Object { [string]$_ }) }
+            $okKey = if ($k -like 'codex:*') { (-not $script:CodexLoaded) -or ($keepCodex -contains $k) } else { (-not $script:ProfilesLoaded) -or ($keep -contains $k) }
+            if ($okKey) { $qpOut[$k] = [object[]]@($script:QuotaPrefs[$k] | ForEach-Object { [string]$_ }) }
         }
         $codexOut = @($script:CodexEnvs | ForEach-Object {
             [ordered]@{
@@ -846,14 +1192,20 @@ function Save-Cache {
             '__models__'        = $script:ModelLabels
             '__order__'         = [object[]]$orderOut
             '__badges__'        = $badgesOut
+            '__badge_colors__'  = $badgeColorsOut
+            '__colors__'        = $colorsOut
             '__quota_prefs__'   = $qpOut
-            '__window_height__' = $(if ($script:SavedHeight -gt 0) { [math]::Round($script:SavedHeight) } else { 0 })
-            '__provider__'      = $script:Provider
-            '__codex_bin__'     = [string]$script:CodexBin
+            '__window_height__'  = $(if ($script:SavedHeight -gt 0) { [math]::Round($script:SavedHeight) } else { 0 })
+            '__provider__'       = $script:Provider
+            '__enabled_services__' = [object[]]$script:EnabledServices
+            '__codex_bin__'      = [string]$script:CodexBin
             '__codex_order__'   = [object[]]$codexOrderOut
             '__codex_envs__'    = [object[]]$codexOut
         }
-        foreach ($k in $script:Info.Keys) { if ((-not $script:ProfilesLoaded) -or ($keep -contains $k)) { $out[$k] = $script:Info[$k] } }
+        foreach ($k in $script:Info.Keys) {
+            $okKey = if ($k -like 'codex:*') { (-not $script:CodexLoaded) -or ($keepCodex -contains $k) } else { (-not $script:ProfilesLoaded) -or ($keep -contains $k) }
+            if ($okKey) { $out[$k] = $script:Info[$k] }
+        }
         New-Item -ItemType Directory -Force (Split-Path $script:CacheFile) | Out-Null
         [IO.File]::WriteAllText($script:CacheFile, ($out | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
     } catch {}
@@ -861,6 +1213,7 @@ function Save-Cache {
 
 function Get-QuotaPrefs([string]$id) {
     if ($script:QuotaPrefs.ContainsKey($id)) { return @($script:QuotaPrefs[$id]) }
+    if ($id -like 'codex:*') { return @($script:DefaultCodexQuotaIds) }
     return @($script:DefaultQuotaIds)
 }
 
@@ -1034,7 +1387,7 @@ function Resolve-CodexApp([switch]$Refresh) {
     if (-not $Refresh -and $script:CodexApp) { return $script:CodexApp }
     $custom = if ($script:CodexBin) { $script:CodexBin } else { $env:CODEX_BIN }
     if ($custom -and (Test-Path $custom)) {
-        $script:CodexApp = [pscustomobject]@{ Mode = 'exe'; Exe = $custom; Pfn = ''; AppId = ''; Desc = "Указан вручную: $custom" }
+        $script:CodexApp = [pscustomobject]@{ Mode = 'exe'; Exe = $custom; AliasExe = ''; Pfn = ''; AppId = ''; Desc = "Указан вручную: $custom" }
         return $script:CodexApp
     }
     $exeCandidates = @(
@@ -1046,50 +1399,91 @@ function Resolve-CodexApp([switch]$Refresh) {
     )
     foreach ($c in $exeCandidates) {
         if ($c -and (Test-Path $c)) {
-            $script:CodexApp = [pscustomobject]@{ Mode = 'exe'; Exe = $c; Pfn = ''; AppId = ''; Desc = "Найдено приложение: $c" }
+            $script:CodexApp = [pscustomobject]@{ Mode = 'exe'; Exe = $c; AliasExe = ''; Pfn = ''; AppId = ''; Desc = "Найдено приложение: $c" }
             return $script:CodexApp
         }
     }
     try {
-        $pkg = Get-AppxPackage -Name '*OpenAI.Codex*' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($pkg -and $pkg.InstallLocation) {
-            $appId = 'App'
-            $relExe = ''
+        # Пропускаем framework/resource-пакеты (например OpenAI.CodexPrimaryRuntime.*), ищем основной пакет приложения
+        $pkgs = @(Get-AppxPackage -Name '*OpenAI.Codex*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.InstallLocation -and -not $_.IsFramework -and -not $_.IsResourcePackage } |
+            Sort-Object @{ Expression = { $_.Name -ieq 'OpenAI.Codex' }; Descending = $true },
+                        @{ Expression = { try { [version]$_.Version } catch { [version]'0.0' } }; Descending = $true })
+        foreach ($pkg in $pkgs) {
             $manifestPath = Join-Path $pkg.InstallLocation 'AppxManifest.xml'
-            if (Test-Path $manifestPath) {
-                try {
-                    [xml]$mx = Read-TextUtf8 $manifestPath
-                    $appNode = $mx.Package.Applications.Application | Select-Object -First 1
-                    if ($appNode) {
-                        if ($appNode.Id) { $appId = [string]$appNode.Id }
-                        if ($appNode.Executable) { $relExe = [string]$appNode.Executable }
-                    }
-                } catch {}
-            }
+            if (-not (Test-Path $manifestPath)) { continue }
+            $appId = ''
+            $relExe = ''
+            $aliasName = ''
+            try {
+                [xml]$mx = Read-TextUtf8 $manifestPath
+                $apps = @($mx.Package.Applications.Application | Where-Object { $_ })
+                if (-not $apps.Count) { continue }
+                $appNode = $apps | Where-Object { $_.Id -ieq 'App' } | Select-Object -First 1
+                if (-not $appNode) {
+                    $appNode = $apps | Where-Object { $_.VisualElements.AppListEntry -ine 'none' -and $_.Executable } | Select-Object -First 1
+                }
+                if (-not $appNode) { $appNode = $apps | Where-Object { $_.Executable } | Select-Object -First 1 }
+                if (-not $appNode) { continue }
+                $appId = if ($appNode.Id) { [string]$appNode.Id } else { 'App' }
+                if ($appNode.Executable) { $relExe = ([string]$appNode.Executable) -replace '/', '\' }
+                $aliasNode = $appNode.SelectSingleNode(".//*[local-name()='Extension' and @Category='windows.appExecutionAlias']//*[local-name()='ExecutionAlias']")
+                if ($aliasNode) { $aliasName = [string]$aliasNode.GetAttribute('Alias') }
+            } catch { continue }
+
             $msixCands = @()
-            if ($relExe) { $msixCands += (Join-Path $pkg.InstallLocation $relExe) }
+            if ($relExe) {
+                try { $msixCands += [IO.Path]::GetFullPath((Join-Path $pkg.InstallLocation $relExe)) }
+                catch { $msixCands += (Join-Path $pkg.InstallLocation $relExe) }
+            }
             $msixCands += @(
-                (Join-Path $pkg.InstallLocation 'app\Codex.exe'),
-                (Join-Path $pkg.InstallLocation 'Codex.exe'),
                 (Join-Path $pkg.InstallLocation 'app\ChatGPT.exe'),
-                (Join-Path $pkg.InstallLocation 'ChatGPT.exe')
+                (Join-Path $pkg.InstallLocation 'ChatGPT.exe'),
+                (Join-Path $pkg.InstallLocation 'app\Codex.exe'),
+                (Join-Path $pkg.InstallLocation 'Codex.exe')
             )
             $msixExe = $msixCands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
             if (-not $msixExe -and $relExe) { $msixExe = Join-Path $pkg.InstallLocation $relExe }
+
+            $aliasExe = ''
+            if ($aliasName) {
+                $aliasCands = @(
+                    (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\$($pkg.PackageFamilyName)\$aliasName"),
+                    (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\$aliasName")
+                )
+                $foundAlias = $aliasCands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+                if ($foundAlias) { $aliasExe = [string]$foundAlias }
+            }
+
+            $desc = if ($aliasName) { "Microsoft Store (MSIX): $($pkg.PackageFamilyName) ($aliasName)" } else { "Microsoft Store (MSIX): $($pkg.PackageFamilyName)" }
             $script:CodexApp = [pscustomobject]@{
-                Mode  = 'msix'
-                Exe   = [string]$msixExe
-                Pfn   = [string]$pkg.PackageFamilyName
-                AppId = $appId
-                Desc  = "Microsoft Store (MSIX): $($pkg.PackageFamilyName)"
+                Mode     = 'msix'
+                Exe      = [string]$msixExe
+                AliasExe = $aliasExe
+                Pfn      = [string]$pkg.PackageFamilyName
+                AppId    = $appId
+                Desc     = $desc
             }
             return $script:CodexApp
         }
     } catch {}
-    $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\Codex.exe'
-    if (Test-Path $alias) {
-        $script:CodexApp = [pscustomobject]@{ Mode = 'exe'; Exe = $alias; Pfn = ''; AppId = ''; Desc = "App Alias: $alias" }
-        return $script:CodexApp
+    $aliasFallbacks = @()
+    $winAppsDir = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
+    if (Test-Path $winAppsDir) {
+        foreach ($d in @(Get-ChildItem $winAppsDir -Directory -Filter 'OpenAI.Codex_*' -ErrorAction SilentlyContinue)) {
+            $aliasFallbacks += (Join-Path $d.FullName 'chatgpt-desktop.exe')
+            $aliasFallbacks += (Join-Path $d.FullName 'Codex.exe')
+        }
+    }
+    $aliasFallbacks += @(
+        (Join-Path $winAppsDir 'Codex.exe'),
+        (Join-Path $winAppsDir 'chatgpt-desktop.exe')
+    )
+    foreach ($alias in $aliasFallbacks) {
+        if ($alias -and (Test-Path $alias)) {
+            $script:CodexApp = [pscustomobject]@{ Mode = 'exe'; Exe = $alias; AliasExe = ''; Pfn = ''; AppId = ''; Desc = "App Alias: $alias" }
+            return $script:CodexApp
+        }
     }
     $script:CodexApp = $null
     return $null
@@ -1125,6 +1519,7 @@ function Load-CodexEnvs {
         $ch = [string]$e.CodexHome
         $ud = [string]$e.UserDataDir
         if (-not $ud) { $ud = Join-Path $script:CodexUserDataRoot $nm }
+        try { $ud = [IO.Path]::GetFullPath($ud).TrimEnd('\') } catch { $ud = $ud.TrimEnd('\') }
         $auth = Get-CodexAuthInfo $ch
         $list += [pscustomobject]@{
             Id          = "codex:$nm"
@@ -1151,6 +1546,7 @@ function Load-CodexEnvs {
                 if (Test-Path (Join-Path $d.FullName 'auth.json')) { $ch = $d.FullName } else { continue }
             }
             $ud = Join-Path $d.FullName 'user-data'
+            try { $ud = [IO.Path]::GetFullPath($ud).TrimEnd('\') } catch { $ud = $ud.TrimEnd('\') }
             $auth = Get-CodexAuthInfo $ch
             $seenNames[$d.Name.ToLowerInvariant()] = $true
             $list += [pscustomobject]@{
@@ -1193,8 +1589,20 @@ $StatusScript = {
         }
         if ($top) { [pscustomobject]@{ Pid = [int]$p.ProcessId; Top = $top; Csrf = $csrf } }
     }
-    $codexTops = @($all | Where-Object { ($_.Name -eq 'Codex.exe' -or $_.Name -eq 'ChatGPT.exe') -and (-not $_.CommandLine -or $_.CommandLine -notmatch '--type=') } |
-        ForEach-Object { [pscustomobject]@{ Id = [int]$_.ProcessId; Name = [string]$_.Name; Cmd = [string]$_.CommandLine; Path = [string]$_.ExecutablePath } })
+    $codexParentIds = @($all | Where-Object { $_.Name -ieq 'ChatGPT.exe' -or $_.Name -ieq 'Codex.exe' } | ForEach-Object { [int]$_.ProcessId })
+    $codexTops = @($all | Where-Object {
+        if ($_.Name -ine 'Codex.exe' -and $_.Name -ine 'ChatGPT.exe') { return $false }
+        $cmd = [string]$_.CommandLine
+        $exePath = [string]$_.ExecutablePath
+        if ($cmd -and ($cmd -match '--type=' -or $cmd -match '--open-skydive')) { return $false }
+        # Отсекаем Rust CLI backend (app\resources\codex.exe, app-server и др.), чтобы он не путался с окном Codex Desktop
+        if ($_.Name -ieq 'Codex.exe') {
+            if ($exePath -match '(?i)\\(resources|vendor|\.codex|node_modules|cargo\\bin|npm)\\codex\.exe$') { return $false }
+            if ($cmd -match '(?i)(^|\s)(app-server|mcp-server|mcp|exec|login|logout|apply|resume|sandbox)(\s|$)') { return $false }
+            if ($codexParentIds -contains [int]$_.ParentProcessId) { return $false }
+        }
+        return $true
+    } | ForEach-Object { [pscustomobject]@{ Id = [int]$_.ProcessId; Name = [string]$_.Name; Cmd = [string]$_.CommandLine; Path = [string]$_.ExecutablePath } })
     [pscustomobject]@{ Tops = $tops; Ls = @($ls); CodexTops = $codexTops }
 }
 
@@ -1326,6 +1734,7 @@ $QuotaScript = {
 }
 
 function Start-QuotaQuery {
+    if (-not (Test-ServiceEnabled 'gemini')) { return }
     if ($script:QuotaAsync) { return }
     $script:QuotaAt = Get-Date
     $targets = @(foreach ($k in @($script:LsByKey.Keys)) {
@@ -1361,6 +1770,342 @@ function Test-QuotaStale {
         try {
             $at = [datetime]::Parse([string]$inf.At, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
             if (((Get-Date).ToUniversalTime() - $at.ToUniversalTime()).TotalSeconds -gt 60) { return $true }
+        } catch { return $true }
+    }
+    return $false
+}
+
+# --- Codex: лимиты (живой запрос через codex app-server + офлайн-фолбэк из хвоста .jsonl) ---
+function Get-CodexCliExe {
+    $app = Resolve-CodexApp
+    $cands = @()
+    if ($app -and $app.Exe) {
+        $dir = Split-Path $app.Exe -Parent
+        if ($dir) {
+            $cands += (Join-Path $dir 'resources\codex.exe')
+            $cands += (Join-Path (Split-Path $dir -Parent) 'app\resources\codex.exe')
+        }
+    }
+    try {
+        $pkg = Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($pkg -and $pkg.InstallLocation) {
+            $cands += (Join-Path $pkg.InstallLocation 'app\resources\codex.exe')
+        }
+    } catch {}
+    $cmd = Get-Command codex.exe -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) { $cands += $cmd.Source }
+    return ($cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1)
+}
+
+function Convert-CodexRateLimits($rl) {
+    $groups = @()
+    if (-not $rl) { return $groups }
+    $epoch = [datetime]'1970-01-01T00:00:00Z'
+    foreach ($slot in @('primary', 'secondary')) {
+        if (-not ($rl.PSObject.Properties[$slot] -and $rl.$slot)) { continue }
+        $w = $rl.$slot
+        $used = $null
+        if ($w.PSObject.Properties['usedPercent'] -and $null -ne $w.usedPercent) { $used = [double]$w.usedPercent }
+        elseif ($w.PSObject.Properties['used_percent'] -and $null -ne $w.used_percent) { $used = [double]$w.used_percent }
+        if ($null -eq $used) { continue }
+
+        $mins = 0
+        if ($w.PSObject.Properties['windowDurationMins'] -and $w.windowDurationMins) { $mins = [int]$w.windowDurationMins }
+        elseif ($w.PSObject.Properties['window_minutes'] -and $w.window_minutes) { $mins = [int]$w.window_minutes }
+
+        $resAt = 0.0
+        if ($w.PSObject.Properties['resetsAt'] -and $w.resetsAt) { $resAt = [double]$w.resetsAt }
+        elseif ($w.PSObject.Properties['resets_at'] -and $w.resets_at) { $resAt = [double]$w.resets_at }
+
+        $isWeekly = ($mins -ge 1440) -or ($mins -eq 0 -and $slot -eq 'secondary')
+        $bid = if ($isWeekly) { 'codex-weekly' } else { 'codex-5h' }
+        $label = if ($isWeekly) { 'Codex · нед.' } else { 'Codex · 5 ч' }
+        $fam = if ($isWeekly) { 'Недельный лимит · Codex (GPT)' } else { '5-часовой лимит · Codex (GPT)' }
+        $frac = [math]::Max(0.0, [math]::Min(1.0, (100.0 - $used) / 100.0))
+        $resetIso = if ($resAt -gt 0) { $epoch.AddSeconds($resAt).ToUniversalTime().ToString('o') } else { '' }
+        $groups += [pscustomobject]@{
+            Id       = $bid
+            Label    = $label
+            Families = $fam
+            Fraction = $frac
+            Reset    = $resetIso
+        }
+    }
+    return @($groups)
+}
+
+function Read-CodexLocalLimits([string]$codexHome) {
+    if (-not $codexHome) { return $null }
+    $sessDir = Join-Path $codexHome 'sessions'
+    if (-not (Test-Path $sessDir)) { return $null }
+    $files = @(Get-ChildItem $sessDir -Recurse -File -Filter '*.jsonl' -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 3)
+    foreach ($f in $files) {
+        $fs = $null
+        try {
+            $fs = [IO.File]::Open($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            $pos = $fs.Length
+            $maxScan = 4 * 1024 * 1024
+            $scanned = 0
+            while ($pos -gt 0 -and $scanned -lt $maxScan) {
+                $step = [int][math]::Min($pos, 512 * 1024)
+                $pos -= $step
+                $scanned += $step
+                [void]$fs.Seek($pos, [IO.SeekOrigin]::Begin)
+                $buf = New-Object byte[] $step
+                $read = $fs.Read($buf, 0, $step)
+                if ($read -le 0) { break }
+                $txt = [Text.Encoding]::UTF8.GetString($buf, 0, $read)
+                $lines = $txt -split "`n"
+                for ($i = $lines.Length - 1; $i -ge 0; $i--) {
+                    $ln = $lines[$i]
+                    if ($ln.Length -lt 40 -or $ln.Length -gt 65536) { continue }
+                    if (-not ($ln.Contains('"rate_limits"') -and $ln.Contains('"token_count"'))) { continue }
+                    try {
+                        $obj = $ln | ConvertFrom-Json
+                        $rl = $obj.payload.rate_limits
+                        $groups = @(Convert-CodexRateLimits $rl)
+                        if ($groups.Count -gt 0) {
+                            $plan = ''
+                            if ($rl.PSObject.Properties['plan_type'] -and $rl.plan_type) {
+                                $plan = (Get-Culture).TextInfo.ToTitleCase(([string]$rl.plan_type).ToLowerInvariant())
+                            }
+                            $atIso = if ($obj.PSObject.Properties['timestamp'] -and $obj.timestamp) { [string]$obj.timestamp } else { $f.LastWriteTimeUtc.ToString('o') }
+                            return [pscustomobject]@{ Groups = $groups; Plan = $plan; At = $atIso }
+                        }
+                    } catch {}
+                }
+            }
+        } catch {}
+        finally { if ($fs) { try { $fs.Close() } catch {} } }
+    }
+    return $null
+}
+
+function Seed-CodexLocalLimits {
+    $changed = $false
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    foreach ($ce in @($script:CodexRuntime)) {
+        if (-not $ce.HasAuth -or -not $ce.CodexHome) { continue }
+        $loc = Read-CodexLocalLimits $ce.CodexHome
+        if (-not $loc -or -not $loc.Groups.Count) { continue }
+        $existing = $script:Info[$ce.Id]
+        $useLocal = $true
+        if ($existing -and $existing.At -and $existing.Groups -and @($existing.Groups).Count -gt 0) {
+            try {
+                $exAt = [datetime]::Parse([string]$existing.At, $inv, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+                $locAt = [datetime]::Parse([string]$loc.At, $inv, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+                if ($exAt -ge $locAt) { $useLocal = $false }
+            } catch {}
+        }
+        if ($useLocal) {
+            $plan = if ($loc.Plan) { $loc.Plan } else { [string]$ce.Plan }
+            $script:Info[$ce.Id] = [pscustomobject]@{
+                Email  = [string]$ce.Email
+                Name   = [string]$ce.Title
+                Plan   = $plan
+                Groups = @($loc.Groups)
+                At     = [string]$loc.At
+            }
+            $changed = $true
+        }
+    }
+    if ($changed) { Save-Cache }
+}
+
+$CodexQuotaScript = {
+    param($targets, [string]$codexCli)
+    $epoch = [datetime]'1970-01-01T00:00:00Z'
+    function Parse-RL($rl) {
+        $groups = @()
+        if (-not $rl) { return $groups }
+        foreach ($slot in @('primary', 'secondary')) {
+            if (-not ($rl.PSObject.Properties[$slot] -and $rl.$slot)) { continue }
+            $w = $rl.$slot
+            $used = $null
+            if ($w.PSObject.Properties['usedPercent'] -and $null -ne $w.usedPercent) { $used = [double]$w.usedPercent }
+            elseif ($w.PSObject.Properties['used_percent'] -and $null -ne $w.used_percent) { $used = [double]$w.used_percent }
+            if ($null -eq $used) { continue }
+            $mins = 0
+            if ($w.PSObject.Properties['windowDurationMins'] -and $w.windowDurationMins) { $mins = [int]$w.windowDurationMins }
+            elseif ($w.PSObject.Properties['window_minutes'] -and $w.window_minutes) { $mins = [int]$w.window_minutes }
+            $resAt = 0.0
+            if ($w.PSObject.Properties['resetsAt'] -and $w.resetsAt) { $resAt = [double]$w.resetsAt }
+            elseif ($w.PSObject.Properties['resets_at'] -and $w.resets_at) { $resAt = [double]$w.resets_at }
+            $isWeekly = ($mins -ge 1440) -or ($mins -eq 0 -and $slot -eq 'secondary')
+            $bid = if ($isWeekly) { 'codex-weekly' } else { 'codex-5h' }
+            $label = if ($isWeekly) { 'Codex · нед.' } else { 'Codex · 5 ч' }
+            $fam = if ($isWeekly) { 'Недельный лимит · Codex (GPT)' } else { '5-часовой лимит · Codex (GPT)' }
+            $frac = [math]::Max(0.0, [math]::Min(1.0, (100.0 - $used) / 100.0))
+            $resetIso = if ($resAt -gt 0) { $epoch.AddSeconds($resAt).ToUniversalTime().ToString('o') } else { '' }
+            $groups += [pscustomobject]@{ Id = $bid; Label = $label; Families = $fam; Fraction = $frac; Reset = $resetIso }
+        }
+        return @($groups)
+    }
+
+    foreach ($t in @($targets)) {
+        $groups = @()
+        $plan = [string]$t.Plan
+        $atIso = ''
+        $live = $false
+
+        # 1. Пробуем живой RPC-запрос через codex.exe app-server (account/rateLimits/read)
+        if ($codexCli -and (Test-Path $codexCli)) {
+            $proc = $null
+            try {
+                $psi = New-Object System.Diagnostics.ProcessStartInfo
+                $psi.FileName = $codexCli
+                $psi.Arguments = 'app-server'
+                $psi.UseShellExecute = $false
+                $psi.CreateNoWindow = $true
+                $psi.RedirectStandardInput = $true
+                $psi.RedirectStandardOutput = $true
+                $psi.RedirectStandardError = $true
+                $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+                $psi.EnvironmentVariables['CODEX_HOME'] = [string]$t.CodexHome
+                $proc = [System.Diagnostics.Process]::Start($psi)
+                $reqs = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"multigravity","version":"1.0"}}}' + "`n" +
+                        '{"jsonrpc":"2.0","method":"initialized","params":{}}' + "`n" +
+                        '{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read","params":{}}' + "`n"
+                $proc.StandardInput.Write($reqs)
+                $proc.StandardInput.Flush()
+                $deadline = (Get-Date).AddSeconds(7)
+                while ((Get-Date) -lt $deadline) {
+                    $rem = [int][math]::Max(50, ($deadline - (Get-Date)).TotalMilliseconds)
+                    $task = $proc.StandardOutput.ReadLineAsync()
+                    if (-not $task.Wait($rem)) { break }
+                    $line = $task.Result
+                    if ($null -eq $line) { break }
+                    if (-not $line.Contains('"id":2') -and -not $line.Contains('"id": 2')) { continue }
+                    try {
+                        $resp = $line | ConvertFrom-Json
+                        if ($resp.id -eq 2 -and $resp.result -and $resp.result.rateLimits) {
+                            $rl = $resp.result.rateLimits
+                            $groups = @(Parse-RL $rl)
+                            if ($rl.PSObject.Properties['planType'] -and $rl.planType) {
+                                $plan = (Get-Culture).TextInfo.ToTitleCase(([string]$rl.planType).ToLowerInvariant())
+                            }
+                            if ($groups.Count -gt 0) {
+                                $atIso = (Get-Date).ToUniversalTime().ToString('o')
+                                $live = $true
+                            }
+                        }
+                    } catch {}
+                    break
+                }
+            } catch {}
+            finally {
+                if ($proc) {
+                    try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
+                    try { $proc.Dispose() } catch {}
+                }
+            }
+        }
+
+        # 2. Офлайн-фолбэк: хвост последних .jsonl сессий в CODEX_HOME\sessions
+        if (-not $groups.Count -and $t.CodexHome) {
+            $sessDir = Join-Path $t.CodexHome 'sessions'
+            if (Test-Path $sessDir) {
+                $files = @(Get-ChildItem $sessDir -Recurse -File -Filter '*.jsonl' -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 3)
+                foreach ($f in $files) {
+                    $fs = $null
+                    try {
+                        $fs = [IO.File]::Open($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+                        $pos = $fs.Length; $scanned = 0
+                        while ($pos -gt 0 -and $scanned -lt (4 * 1024 * 1024) -and -not $groups.Count) {
+                            $step = [int][math]::Min($pos, 512 * 1024)
+                            $pos -= $step; $scanned += $step
+                            [void]$fs.Seek($pos, [IO.SeekOrigin]::Begin)
+                            $buf = New-Object byte[] $step
+                            $read = $fs.Read($buf, 0, $step)
+                            if ($read -le 0) { break }
+                            $lines = ([Text.Encoding]::UTF8.GetString($buf, 0, $read)) -split "`n"
+                            for ($i = $lines.Length - 1; $i -ge 0; $i--) {
+                                $ln = $lines[$i]
+                                if ($ln.Length -lt 40 -or $ln.Length -gt 65536) { continue }
+                                if (-not ($ln.Contains('"rate_limits"') -and $ln.Contains('"token_count"'))) { continue }
+                                try {
+                                    $obj = $ln | ConvertFrom-Json
+                                    $rl = $obj.payload.rate_limits
+                                    $gs = @(Parse-RL $rl)
+                                    if ($gs.Count -gt 0) {
+                                        $groups = $gs
+                                        if ($rl.PSObject.Properties['plan_type'] -and $rl.plan_type) {
+                                            $plan = (Get-Culture).TextInfo.ToTitleCase(([string]$rl.plan_type).ToLowerInvariant())
+                                        }
+                                        $atIso = if ($obj.PSObject.Properties['timestamp'] -and $obj.timestamp) { [string]$obj.timestamp } else { $f.LastWriteTimeUtc.ToString('o') }
+                                        break
+                                    }
+                                } catch {}
+                            }
+                        }
+                    } catch {}
+                    finally { if ($fs) { try { $fs.Close() } catch {} } }
+                    if ($groups.Count -gt 0) { break }
+                }
+            }
+        }
+
+        if (-not $groups.Count) {
+            [pscustomobject]@{ Key = $t.Key; Ok = $false; Live = $false }
+            continue
+        }
+        [pscustomobject]@{
+            Key  = $t.Key
+            Ok   = $true
+            Live = $live
+            Info = [pscustomobject]@{
+                Email  = [string]$t.Email
+                Name   = [string]$t.Name
+                Plan   = $plan
+                Groups = @($groups)
+                At     = $atIso
+            }
+        }
+    }
+}
+
+function Start-CodexQuotaQuery {
+    if (-not (Test-ServiceEnabled 'codex')) { return }
+    if ($script:CodexQuotaAsync) { return }
+    $script:CodexQuotaAt = Get-Date
+    $targets = @(foreach ($ce in @($script:CodexRuntime)) {
+        if (-not $ce.HasAuth -or -not $ce.CodexHome -or -not (Test-Path $ce.CodexHome)) { continue }
+        [pscustomobject]@{
+            Key       = $ce.Id
+            CodexHome = $ce.CodexHome
+            Email     = $ce.Email
+            Name      = $ce.Title
+            Plan      = $ce.Plan
+        }
+    })
+    if (-not $targets.Count) { return }
+    $cli = Get-CodexCliExe
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($CodexQuotaScript).AddArgument($targets).AddArgument([string]$cli)
+    $script:CodexQuotaPS = $ps
+    $script:CodexQuotaAsync = $ps.BeginInvoke()
+}
+
+function Apply-CodexQuota($results) {
+    $changed = $false
+    foreach ($r in @($results)) {
+        if (-not $r -or -not $r.Ok) { continue }
+        $script:Info[[string]$r.Key] = $r.Info
+        if ($r.Live) { $script:CodexQuotaLive[[string]$r.Key] = $true }
+        $changed = $true
+    }
+    if ($changed) { Save-Cache; $script:LastSig = ''; Render }
+}
+
+function Test-CodexQuotaStale {
+    foreach ($ce in @($script:CodexRuntime)) {
+        if (-not $ce.HasAuth) { continue }
+        $inf = $script:Info[$ce.Id]
+        if (-not $inf -or -not $inf.Groups -or -not @($inf.Groups).Count) { return $true }
+        $maxAge = if ((Get-State $ce.Id) -eq 'running') { 60 } else { 180 }
+        try {
+            $at = [datetime]::Parse([string]$inf.At, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+            if (((Get-Date).ToUniversalTime() - $at.ToUniversalTime()).TotalSeconds -gt $maxAge) { return $true }
         } catch { return $true }
     }
     return $false
@@ -1418,20 +2163,25 @@ function Apply-Status($status) {
 
     $codexRunning = @{}
     $codexMain = @()
+    $codexOthers = @($script:CodexRuntime | Where-Object { -not $_.IsMain -and $_.Needle } | Sort-Object { $_.Needle.Length } -Descending)
     foreach ($ct in @($status.CodexTops)) {
         if (-not $ct) { continue }
         $cmdLower = ([string]$ct.Cmd).ToLowerInvariant()
         $pathLower = ([string]$ct.Path).ToLowerInvariant()
         $matched = $false
-        foreach ($ce in @($script:CodexRuntime | Where-Object { -not $_.IsMain -and $_.Needle })) {
-            if ($cmdLower.Contains($ce.Needle)) {
-                $codexRunning[$ce.Id] = [int]$ct.Id
-                $matched = $true
-                break
+        foreach ($ce in $codexOthers) {
+            $idx = $cmdLower.IndexOf($ce.Needle)
+            if ($idx -ge 0) {
+                $end = $idx + $ce.Needle.Length
+                if ($end -ge $cmdLower.Length -or $cmdLower[$end] -in '"', ' ', '\', '/', "`t") {
+                    $codexRunning[$ce.Id] = [int]$ct.Id
+                    $matched = $true
+                    break
+                }
             }
         }
-        if (-not $matched) {
-            if ($ct.Name -ieq 'Codex.exe' -or $pathLower.Contains('openai.codex') -or $cmdLower.Contains('openai.codex')) {
+        if (-not $matched -and $cmdLower -notmatch '--user-data-dir=') {
+            if ($ct.Name -ieq 'Codex.exe' -or $pathLower.Contains('openai.codex') -or $cmdLower.Contains('openai.codex') -or $cmdLower.Contains('chatgpt-desktop.exe')) {
                 $codexMain += [int]$ct.Id
             }
         }
@@ -1504,28 +2254,208 @@ function Get-AccountBadges([string]$id) {
     return @()
 }
 
+function Test-TagCloseButton($src) {
+    $cur = $src
+    while ($cur -and $cur -ne $AccTagsPanel) {
+        if ($cur -is [Windows.Controls.Primitives.ButtonBase]) { return $true }
+        if ($cur -is [Windows.Media.Visual] -or $cur -is [Windows.Media.Media3D.Visual3D]) {
+            $cur = [Windows.Media.VisualTreeHelper]::GetParent($cur)
+        } else {
+            $cur = [Windows.LogicalTreeHelper]::GetParent($cur)
+        }
+    }
+    return $false
+}
+
+function End-TagDrag([bool]$commit) {
+    $d = $script:TagDrag
+    if (-not $d) { return }
+    $script:TagDrag = $null
+    if ($AccTagsPanel.IsMouseCaptured) { $AccTagsPanel.ReleaseMouseCapture() }
+    $AccTagsPanel.ClearValue([Windows.FrameworkElement]::CursorProperty)
+    if ($d.Active) {
+        foreach ($c in @($AccTagsPanel.Children)) {
+            $c.RenderTransform = $null
+            [Windows.Controls.Panel]::SetZIndex($c, 0)
+            $c.ClearValue([Windows.UIElement]::OpacityProperty)
+        }
+        if ($commit -and $d.TargetIndex -ne $d.StartIndex -and $d.TargetIndex -ge 0 -and $d.TargetIndex -lt $script:SettingsTags.Count) {
+            $arr = [System.Collections.ArrayList]@($script:SettingsTags)
+            $moved = $arr[$d.StartIndex]
+            $arr.RemoveAt($d.StartIndex)
+            $arr.Insert($d.TargetIndex, $moved)
+            $script:SettingsTags = @($arr)
+        }
+        Render-AccountTags
+    }
+}
+
+function Move-DraftTag([int]$delta) {
+    $tag = $script:SettingsSelectedTag
+    if (-not $tag) { return }
+    $arr = [System.Collections.ArrayList]@($script:SettingsTags)
+    $idx = $arr.IndexOf($tag)
+    if ($idx -lt 0) { return }
+    $dst = $idx + $delta
+    if ($dst -lt 0 -or $dst -ge $arr.Count) { return }
+    $arr.RemoveAt($idx)
+    $arr.Insert($dst, $tag)
+    $script:SettingsTags = @($arr)
+    Render-AccountTags
+}
+
+function Render-TagEditor {
+    $tag = $script:SettingsSelectedTag
+    if (-not $tag -or ($script:SettingsTags -notcontains $tag)) {
+        $script:SettingsSelectedTag = ''
+        $AccTagEditor.Visibility = 'Collapsed'
+        return
+    }
+    $AccTagEditor.Visibility = 'Visible'
+    $idx = [Array]::IndexOf(@($script:SettingsTags), $tag)
+    $AccTagEditorTitle.Text = "Цвет ярлыка «$tag»"
+    $AccTagMoveLeft.IsEnabled = ($idx -gt 0)
+    $AccTagMoveRight.IsEnabled = ($idx -ge 0 -and $idx -lt ($script:SettingsTags.Count - 1))
+
+    $curHex = if ($script:SettingsBadgeColors.ContainsKey($tag)) { [string]$script:SettingsBadgeColors[$tag] } else { '' }
+    $AccTagColorsPanel.Children.Clear()
+    $swatches = @($Palette)
+    if ($curHex -and ($swatches -notcontains $curHex)) { $swatches += $curHex }
+    foreach ($hex in $swatches) {
+        $isSel = ($curHex -and ($curHex -ieq $hex))
+        $bdBrush = if ($isSel) { '#FFFFFF' } else { '#34343C' }
+        $bdThick = if ($isSel) { '2' } else { '1' }
+        $chk = if ($isSel) { "<TextBlock Text=`"&#xE73E;`" FontFamily=`"Segoe Fluent Icons, Segoe MDL2 Assets`" FontSize=`"9.5`" FontWeight=`"Bold`" Foreground=`"$(Get-ContrastFg $hex)`" HorizontalAlignment=`"Center`" VerticalAlignment=`"Center`"/>" } else { '' }
+        $btn = [Windows.Markup.XamlReader]::Parse(@"
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Tag="$hex" Width="22" Height="22" Margin="0,0,5,5" Cursor="Hand" ToolTip="$hex" FocusVisualStyle="{x:Null}">
+  <Button.Template>
+    <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" CornerRadius="6" Background="$hex" BorderBrush="$bdBrush" BorderThickness="$bdThick">$chk</Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+  </Button.Template>
+</Button>
+"@)
+        $btn.Add_Click({
+            param($s, $e)
+            if ($script:SettingsSelectedTag) {
+                $script:SettingsBadgeColors[$script:SettingsSelectedTag] = [string]$s.Tag
+                Render-AccountTags
+            }
+        })
+        [void]$AccTagColorsPanel.Children.Add($btn)
+    }
+
+    $pickBtn = [Windows.Markup.XamlReader]::Parse(@"
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Height="22" Margin="0,0,5,5" Cursor="Hand" ToolTip="Выбрать произвольный цвет ярлыка" FocusVisualStyle="{x:Null}">
+  <Button.Template>
+    <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" CornerRadius="6" Background="#212126" BorderBrush="#34343C" BorderThickness="1" Padding="7,0">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10.5" Foreground="#C9C9CF" VerticalAlignment="Center" Margin="0,0,4,0"/>
+          <TextBlock Text="Свой…" FontSize="11" Foreground="#C9C9CF" VerticalAlignment="Center"/>
+        </StackPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
+          <Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+  </Button.Template>
+</Button>
+"@)
+    $pickBtn.Add_Click({
+        if (-not $script:SettingsSelectedTag) { return }
+        $cur = if ($script:SettingsBadgeColors.ContainsKey($script:SettingsSelectedTag)) { [string]$script:SettingsBadgeColors[$script:SettingsSelectedTag] } else { '#B48CFF' }
+        $picked = Select-ColorDialog $cur
+        if ($picked) {
+            $script:SettingsBadgeColors[$script:SettingsSelectedTag] = $picked
+            Render-AccountTags
+        }
+    })
+    [void]$AccTagColorsPanel.Children.Add($pickBtn)
+
+    $isDef = (-not $curHex)
+    $defBg = if ($isDef) { '#2C243B' } else { '#212126' }
+    $defBr = if ($isDef) { '#B48CFF' } else { '#34343C' }
+    $defFg = if ($isDef) { '#E4D5FF' } else { '#A6A6AE' }
+    $defBtn = [Windows.Markup.XamlReader]::Parse(@"
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Height="22" Margin="0,0,0,5" Cursor="Hand" ToolTip="Стандартный фиолетовый цвет" FocusVisualStyle="{x:Null}">
+  <Button.Template>
+    <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" CornerRadius="6" Background="$defBg" BorderBrush="$defBr" BorderThickness="1" Padding="7,0">
+        <TextBlock Text="Сброс" FontSize="11" Foreground="$defFg" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+  </Button.Template>
+</Button>
+"@)
+    $defBtn.Add_Click({
+        if ($script:SettingsSelectedTag) {
+            $script:SettingsBadgeColors.Remove($script:SettingsSelectedTag)
+            Render-AccountTags
+        }
+    })
+    [void]$AccTagColorsPanel.Children.Add($defBtn)
+}
+
 function Render-AccountTags {
     $AccTagsPanel.Children.Clear()
     if ($script:SettingsTags.Count) {
         $AccTagsPanel.Visibility = 'Visible'
         foreach ($tag in $script:SettingsTags) {
+            $st = Get-BadgeStyle $tag $script:SettingsBadgeColors
+            $isSel = ($script:SettingsSelectedTag -eq $tag)
+            $br = if ($isSel) { '#FFFFFF' } else { $st.Border }
+            $bt = if ($isSel) { '1.5' } else { '1' }
             $chip = [Windows.Markup.XamlReader]::Parse(@"
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        CornerRadius="6" Background="#2C243B" Padding="8,3,4,4" Margin="0,0,6,6">
+        CornerRadius="6" Background="$($st.Bg)" BorderBrush="$br" BorderThickness="$bt" Padding="7,3,4,4" Margin="0,0,6,6"
+        Cursor="Hand" ToolTip="Нажмите для выбора цвета · потяните для изменения порядка">
   <StackPanel Orientation="Horizontal">
-    <TextBlock Text="$(Esc $tag)" FontSize="12" FontWeight="SemiBold" Foreground="#C4A7FF" VerticalAlignment="Center"/>
-    <Button Tag="$(Esc $tag)" Content="&#xD7;" Background="Transparent" BorderThickness="0" Foreground="#9D83D6"
+    <TextBlock Text="&#x22EE;" FontSize="11" Foreground="$($st.CloseFg)" Opacity="0.65" VerticalAlignment="Center" Margin="0,0,4,0"/>
+    <TextBlock Text="$(Esc $tag)" FontSize="12" FontWeight="SemiBold" Foreground="$($st.Fg)" VerticalAlignment="Center"/>
+    <Button Tag="$(Esc $tag)" Content="&#xD7;" Background="Transparent" BorderThickness="0" Foreground="$($st.CloseFg)"
             FontSize="13" FontWeight="SemiBold" Padding="6,0,4,1" Margin="2,0,0,0" Cursor="Hand" VerticalAlignment="Center" ToolTip="Удалить ярлык"/>
   </StackPanel>
 </Border>
 "@)
-            $rm = $chip.Child.Children[1]
-            $rm.Add_Click({ param($s, $e) Remove-DraftTag ([string]$s.Tag) })
+            $chip.Tag = $tag
+            $rm = $chip.Child.Children[2]
+            $rm.Add_Click({ param($s, $e) $e.Handled = $true; Remove-DraftTag ([string]$s.Tag) })
+            $chip.Add_PreviewMouseLeftButtonDown({
+                param($s, $e)
+                if (Test-TagCloseButton $e.OriginalSource) { return }
+                $script:TagDrag = @{
+                    Active   = $false
+                    Chip     = $s
+                    Tag      = [string]$s.Tag
+                    StartPos = $e.GetPosition($AccTagsPanel)
+                }
+            })
             [void]$AccTagsPanel.Children.Add($chip)
         }
     } else {
         $AccTagsPanel.Visibility = 'Collapsed'
     }
+    Render-TagEditor
 
     $AccQuickTags.Children.Clear()
     $allKnown = @()
@@ -1538,6 +2468,8 @@ function Render-AccountTags {
     if ($allKnown.Count) {
         $AccQuickTags.Visibility = 'Visible'
         foreach ($tag in $allKnown) {
+            $qst = Get-BadgeStyle $tag $script:SettingsBadgeColors
+            $dotXaml = if ($qst.Hex) { "<Ellipse Width=`"6`" Height=`"6`" Fill=`"$($qst.Dot)`" VerticalAlignment=`"Center`" Margin=`"0,1,5,0`"/>" } else { '' }
             $qb = [Windows.Markup.XamlReader]::Parse(@"
 <Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -1545,12 +2477,15 @@ function Render-AccountTags {
   <Button.Template>
     <ControlTemplate TargetType="Button">
       <Border x:Name="Bd" CornerRadius="6" Background="#1D1D23" BorderBrush="#32323C" BorderThickness="1" Padding="8,3,8,4">
-        <TextBlock Text="+ $(Esc $tag)" FontSize="11.5" Foreground="#A6A6AE"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          $dotXaml
+          <TextBlock Text="+ $(Esc $tag)" FontSize="11.5" Foreground="#A6A6AE"/>
+        </StackPanel>
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter TargetName="Bd" Property="Background" Value="#282832"/>
-          <Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/>
+          <Setter TargetName="Bd" Property="BorderBrush" Value="$($qst.Dot)"/>
         </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -1577,20 +2512,137 @@ function Add-DraftTag([string]$text) {
 
 function Remove-DraftTag([string]$tag) {
     $script:SettingsTags = @($script:SettingsTags | Where-Object { $_ -ne $tag })
+    if ($script:SettingsSelectedTag -eq $tag) { $script:SettingsSelectedTag = '' }
     Render-AccountTags
 }
 
-function Show-AccountSettings([string]$id) {
+function Render-AccountColors {
+    $activeColor = if ($script:SettingsColor) { $script:SettingsColor } else { $script:SettingsDefaultColor }
+    $AccAvatarPreview.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($activeColor))
+    $AccAvatarInitial.Text = $script:SettingsInitial
+    $AccAvatarInitial.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString((Get-ContrastFg $activeColor)))
+
+    $AccColorsPanel.Children.Clear()
+    $swatches = @($Palette)
+    if ($script:SettingsColor -and ($swatches -notcontains $script:SettingsColor)) {
+        $swatches += $script:SettingsColor
+    }
+    foreach ($hex in $swatches) {
+        $isSel = ($activeColor -ieq $hex)
+        $bdBrush = if ($isSel) { '#FFFFFF' } else { '#34343C' }
+        $bdThick = if ($isSel) { '2' } else { '1' }
+        $chk = if ($isSel) { "<TextBlock Text=`"&#xE73E;`" FontFamily=`"Segoe Fluent Icons, Segoe MDL2 Assets`" FontSize=`"10`" FontWeight=`"Bold`" Foreground=`"$(Get-ContrastFg $hex)`" HorizontalAlignment=`"Center`" VerticalAlignment=`"Center`"/>" } else { '' }
+        $btn = [Windows.Markup.XamlReader]::Parse(@"
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Tag="$hex" Width="24" Height="24" Margin="0,0,6,6" Cursor="Hand" ToolTip="$hex" FocusVisualStyle="{x:Null}">
+  <Button.Template>
+    <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" CornerRadius="7" Background="$hex" BorderBrush="$bdBrush" BorderThickness="$bdThick">$chk</Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+  </Button.Template>
+</Button>
+"@)
+        $btn.Add_Click({
+            param($s, $e)
+            $script:SettingsColor = [string]$s.Tag
+            Render-AccountColors
+        })
+        [void]$AccColorsPanel.Children.Add($btn)
+    }
+
+    $pickBtn = [Windows.Markup.XamlReader]::Parse(@"
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Height="24" Margin="0,0,6,6" Cursor="Hand" ToolTip="Выбрать произвольный цвет" FocusVisualStyle="{x:Null}">
+  <Button.Template>
+    <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" CornerRadius="7" Background="#212126" BorderBrush="#34343C" BorderThickness="1" Padding="8,0">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#C9C9CF" VerticalAlignment="Center" Margin="0,0,5,0"/>
+          <TextBlock Text="Свой…" FontSize="11.5" Foreground="#C9C9CF" VerticalAlignment="Center"/>
+        </StackPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
+          <Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+  </Button.Template>
+</Button>
+"@)
+    $pickBtn.Add_Click({
+        $cur = if ($script:SettingsColor) { $script:SettingsColor } else { $script:SettingsDefaultColor }
+        $picked = Select-ColorDialog $cur
+        if ($picked) {
+            $script:SettingsColor = $picked
+            Render-AccountColors
+        }
+    })
+    [void]$AccColorsPanel.Children.Add($pickBtn)
+
+    $isAuto = (-not $script:SettingsColor)
+    $autoBg = if ($isAuto) { '#222842' } else { '#212126' }
+    $autoBr = if ($isAuto) { '#8AA4FF' } else { '#34343C' }
+    $autoFg = if ($isAuto) { '#FFFFFF' } else { '#A6A6AE' }
+    $autoBtn = [Windows.Markup.XamlReader]::Parse(@"
+<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Height="24" Margin="0,0,0,6" Cursor="Hand" ToolTip="Сбросить на автоматический цвет по имени" FocusVisualStyle="{x:Null}">
+  <Button.Template>
+    <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" CornerRadius="7" Background="$autoBg" BorderBrush="$autoBr" BorderThickness="1" Padding="8,0">
+        <TextBlock Text="Авто" FontSize="11.5" Foreground="$autoFg" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+  </Button.Template>
+</Button>
+"@)
+    $autoBtn.Add_Click({
+        $script:SettingsColor = ''
+        Render-AccountColors
+    })
+    [void]$AccColorsPanel.Children.Add($autoBtn)
+}
+
+function Show-AccountSettings([string]$id, [string]$selectTag = '') {
     $script:SettingsTarget = $id
-    $AccTitle.Text = "Настройки · $(Get-AccountTitle $id)"
+    $title = Get-AccountTitle $id
+    $AccTitle.Text = "Настройки · $title"
+    $script:SettingsDefaultColor = Get-ColorFor $title
+    $script:SettingsInitial = if ($title) { $title.Substring(0, 1).ToUpper() } else { '?' }
+    $script:SettingsColor = if ($script:Colors.ContainsKey($id)) { [string]$script:Colors[$id] } else { '' }
+    Render-AccountColors
+
     $script:SettingsTags = @(Get-AccountBadges $id)
+    $script:SettingsBadgeColors = @{}
+    foreach ($k in $script:BadgeColors.Keys) { $script:SettingsBadgeColors[$k] = [string]$script:BadgeColors[$k] }
+    $script:SettingsSelectedTag = if ($selectTag -and ($script:SettingsTags -contains $selectTag)) { $selectTag } else { '' }
+    $script:TagDrag = $null
     $AccBadgeInput.Text = ''
     Render-AccountTags
+    $AccQuotasSection.Visibility = 'Visible'
+    $prefs = Get-QuotaPrefs $id
     if ($id -like 'codex:*') {
-        $AccQuotasSection.Visibility = 'Collapsed'
+        $AccQuotasGemini.Visibility = 'Collapsed'
+        $AccQuotasCodex.Visibility = 'Visible'
+        $QOptC5h.IsChecked = ($prefs -contains 'codex-5h')
+        $QOptCWeek.IsChecked = ($prefs -contains 'codex-weekly')
     } else {
-        $AccQuotasSection.Visibility = 'Visible'
-        $prefs = Get-QuotaPrefs $id
+        $AccQuotasGemini.Visibility = 'Visible'
+        $AccQuotasCodex.Visibility = 'Collapsed'
         $QOptG5h.IsChecked = ($prefs -contains 'gemini-5h')
         $QOptGWeek.IsChecked = ($prefs -contains 'gemini-weekly')
         $QOptO5h.IsChecked = ($prefs -contains '3p-5h')
@@ -1603,6 +2655,7 @@ function Show-AccountSettings([string]$id) {
 function Save-AccountSettings {
     $id = $script:SettingsTarget
     if (-not $id) { $AccountOverlay.Visibility = 'Collapsed'; return }
+    if ($script:TagDrag) { End-TagDrag $false }
     $pendingTag = $AccBadgeInput.Text.Trim()
     if ($pendingTag -and ($script:SettingsTags -notcontains $pendingTag)) {
         $script:SettingsTags = @($script:SettingsTags) + @($pendingTag)
@@ -1611,7 +2664,24 @@ function Save-AccountSettings {
     if ($script:SettingsTags.Count) { $script:Badges[$id] = [object[]]$script:SettingsTags }
     else { $script:Badges.Remove($id) }
 
-    if ($id -notlike 'codex:*') {
+    $script:BadgeColors = @{}
+    foreach ($k in $script:SettingsBadgeColors.Keys) {
+        $hex = ([string]$script:SettingsBadgeColors[$k]).Trim()
+        if ($k -and $hex -match '^#[0-9A-Fa-f]{6}$') { $script:BadgeColors[$k] = $hex.ToUpperInvariant() }
+    }
+
+    if ($script:SettingsColor -and $script:SettingsColor -match '^#[0-9A-Fa-f]{6}$') {
+        $script:Colors[$id] = $script:SettingsColor.ToUpperInvariant()
+    } else {
+        $script:Colors.Remove($id)
+    }
+
+    if ($id -like 'codex:*') {
+        $prefs = @()
+        if ($QOptC5h.IsChecked) { $prefs += 'codex-5h' }
+        if ($QOptCWeek.IsChecked) { $prefs += 'codex-weekly' }
+        $script:QuotaPrefs[$id] = [object[]]$prefs
+    } else {
         $prefs = @()
         if ($QOptG5h.IsChecked) { $prefs += 'gemini-5h' }
         if ($QOptGWeek.IsChecked) { $prefs += 'gemini-weekly' }
@@ -1622,6 +2692,9 @@ function Save-AccountSettings {
 
     $script:SettingsTarget = $null
     $script:SettingsTags = @()
+    $script:SettingsBadgeColors = @{}
+    $script:SettingsSelectedTag = ''
+    $script:SettingsColor = ''
     Save-Cache
     $script:LastSig = ''
     Render
@@ -1710,13 +2783,17 @@ function Render {
                 $sub = if ($ce.Linked) { 'Подключено без перелогина' } elseif ($ce.IsMain) { 'Основной профиль Codex' } else { 'Вход выполнен' }
             }
             $extraBadges = @(Get-AccountBadges $ce.Id)
+            $cInf = $script:Info[$ce.Id]
+            $cState = Get-State $ce.Id
+            $cLive = ($cState -eq 'running') -or $script:CodexQuotaLive.ContainsKey($ce.Id)
+            $cPlan = if ($ce.Plan) { [string]$ce.Plan } elseif ($cInf -and $cInf.Plan) { [string]$cInf.Plan } else { '' }
             $byId[$ce.Id] = [pscustomobject]@{
                 Id = $ce.Id; Title = $ce.Title; Sub = $sub; Warn = $warn
-                Color = (Get-ColorFor $ce.Title); Initial = $ce.Title.Substring(0, 1).ToUpper()
-                State = (Get-State $ce.Id); IsMain = $ce.IsMain; IsCodex = $true; Linked = $ce.Linked
-                Plan = [string]$ce.Plan
+                Color = (Get-AccountColor $ce.Id $ce.Title); Initial = $ce.Title.Substring(0, 1).ToUpper()
+                State = $cState; IsMain = $ce.IsMain; IsCodex = $true; Linked = $ce.Linked
+                Plan = $cPlan
                 Badges = $extraBadges
-                Quotas = @()
+                Quotas = $(if ($ce.HasAuth) { @(Get-QuotaRows $ce.Id $cInf $cLive) } else { @() })
                 Tip = "CODEX_HOME: $($ce.CodexHome)"
             }
             $defaultIds += $ce.Id
@@ -1730,7 +2807,7 @@ function Render {
         $mainSub = if ($mainEmail -and $mainEmail -ne $mainTitle) { $mainEmail } else { 'Обычный запуск Antigravity' }
         $byId['__main__'] = [pscustomobject]@{
             Id = '__main__'; Title = $mainTitle; Sub = $mainSub; Warn = $false
-            Color = (Get-ColorFor $mainTitle); Initial = $mainTitle.Substring(0, 1).ToUpper()
+            Color = (Get-AccountColor '__main__' $mainTitle); Initial = $mainTitle.Substring(0, 1).ToUpper()
             State = (Get-State '__main__'); IsMain = $true; IsCodex = $false; Linked = $false
             Plan = $(if ($mainInfo) { [string]$mainInfo.Plan } else { '' })
             Badges = @(Get-AccountBadges '__main__')
@@ -1750,7 +2827,7 @@ function Render {
             elseif (-not $sub) { $sub = 'Вход выполнен' }
             $byId[$p.Name] = [pscustomobject]@{
                 Id = $p.Name; Title = $p.Name; Sub = $sub; Warn = $warn
-                Color = (Get-ColorFor $p.Name); Initial = $p.Name.Substring(0, 1).ToUpper()
+                Color = (Get-AccountColor $p.Name $p.Name); Initial = $p.Name.Substring(0, 1).ToUpper()
                 State = (Get-State $p.Name); IsMain = $false; IsCodex = $false; Linked = $false
                 Plan = $(if ($inf -and $p.HasToken) { [string]$inf.Plan } else { '' })
                 Badges = @(Get-AccountBadges $p.Name)
@@ -1766,7 +2843,8 @@ function Render {
     $items = @($orderedIds | ForEach-Object { $byId[$_] })
 
     $sig = "$($script:Provider)||" + (($items | ForEach-Object {
-        "$($_.Id)|$($_.Title)|$($_.Sub)|$($_.State)|$($_.Warn)|$($_.Plan)|$($_.Linked)|$(@($_.Badges) -join ',')|" + (($_.Quotas | ForEach-Object { "$($_.Id)/$($_.Label)/$($_.Text)/$($_.Live)" }) -join ',')
+        $bSig = (@($_.Badges) | ForEach-Object { $bc = if ($script:BadgeColors.ContainsKey($_)) { $script:BadgeColors[$_] } else { '' }; "$_=$bc" }) -join ','
+        "$($_.Id)|$($_.Title)|$($_.Sub)|$($_.Color)|$($_.Initial)|$($_.State)|$($_.Warn)|$($_.Plan)|$($_.Linked)|$bSig|" + (($_.Quotas | ForEach-Object { "$($_.Id)/$($_.Label)/$($_.Text)/$($_.Live)" }) -join ',')
     }) -join ';')
     if ($sig -eq $script:LastSig) { return }
     $script:LastSig = $sig
@@ -1777,7 +2855,8 @@ function Render {
     $total = $items.Count
     $up = @($items | Where-Object { $_.State -eq 'running' }).Count
     if ($script:Provider -eq 'codex') {
-        $Subtitle.Text = "$total $(Get-Plural $total 'окружение' 'окружения' 'окружений') · $up запущено"
+        $pref = if ($ProviderBar -and $ProviderBar.Visibility -eq 'Collapsed') { 'Codex · ' } else { '' }
+        $Subtitle.Text = "$pref$total $(Get-Plural $total 'окружение' 'окружения' 'окружений') · $up запущено"
     } else {
         $Subtitle.Text = "$total $(Get-Plural $total 'аккаунт' 'аккаунта' 'аккаунтов') · $up $(Get-Plural $up 'запущен' 'запущено' 'запущено')"
     }
@@ -1793,7 +2872,7 @@ function New-Card($it) {
             Replace('__COLOR__', $q.Color).Replace('__OP__', $(if ($q.Live) { '1' } else { '0.55' })).
             Replace('__A__', $a.ToString('0.###', $inv)).Replace('__B__', (1.0 - $a + 0.0001).ToString('0.####', $inv))
     }
-    $x = $CardXaml.Replace('__COLOR__', $it.Color).Replace('__INITIAL__', (Esc $it.Initial)).Replace('__TITLE__', (Esc $it.Title)).
+    $x = $CardXaml.Replace('__COLOR__', $it.Color).Replace('__FG__', (Get-ContrastFg $it.Color)).Replace('__INITIAL__', (Esc $it.Initial)).Replace('__TITLE__', (Esc $it.Title)).
         Replace('__SUB__', (Esc $it.Sub)).Replace('__QUOTAS__', $quotaXaml)
     $card = [Windows.Markup.XamlReader]::Parse($x)
     $card.Tag = $it.Id
@@ -1820,14 +2899,19 @@ function New-Card($it) {
     $planBd.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Show-AccountSettings ([string]$s.Tag) })
     foreach ($tag in @($it.Badges)) {
         if (-not $tag) { continue }
+        $st = Get-BadgeStyle $tag
         $tb = [Windows.Markup.XamlReader]::Parse(@"
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        Name="CustomTag" CornerRadius="5" Background="#2C243B" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" Cursor="Hand" ToolTip="Нажмите, чтобы настроить ярлыки">
-  <TextBlock Text="$(Esc $tag)" FontSize="10" FontWeight="SemiBold" Foreground="#C4A7FF"/>
+        Name="CustomTag" CornerRadius="5" Background="$($st.Bg)" BorderBrush="$($st.Border)" BorderThickness="1" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" Cursor="Hand" ToolTip="Нажмите, чтобы настроить цвет и порядок ярлыков">
+  <TextBlock Text="$(Esc $tag)" FontSize="10" FontWeight="SemiBold" Foreground="$($st.Fg)"/>
 </Border>
 "@)
-        $tb.Tag = $it.Id
-        $tb.Add_MouseLeftButtonUp({ param($s, $e) $e.Handled = $true; Show-AccountSettings ([string]$s.Tag) })
+        $tb.Tag = @{ Id = $it.Id; Tag = $tag }
+        $tb.Add_MouseLeftButtonUp({
+            param($s, $e)
+            $e.Handled = $true
+            Show-AccountSettings ([string]$s.Tag.Id) ([string]$s.Tag.Tag)
+        })
         [void]$titleRow.Children.Add($tb)
     }
 
@@ -1940,6 +3024,9 @@ function Complete-Job($j) {
             if ($code -ne 0) { Show-Toast "Не удалось удалить «$($j.Name)»: $errLine" -IsError }
             else {
                 $script:Order = @($script:Order | Where-Object { $_ -ne $j.Name })
+                $script:Badges.Remove($j.Name)
+                $script:Colors.Remove($j.Name)
+                $script:QuotaPrefs.Remove($j.Name)
                 Load-Profiles
                 Save-Cache
                 Show-Toast "Профиль «$($j.Name)» удалён."
@@ -1954,6 +3041,10 @@ function Complete-Job($j) {
         }
         'stopmain' {
             if ($code -ne 0) { $script:Pending.Remove('__main__'); Show-Toast "Не удалось закрыть основной аккаунт: $last" -IsError }
+            Start-StatusQuery
+        }
+        'stopcodex' {
+            if ($code -ne 0 -and $code -ne 128) { $script:Pending.Remove($j.Name); Show-Toast "Не удалось закрыть Codex: $last" -IsError }
             Start-StatusQuery
         }
         'stats' {
@@ -2032,9 +3123,30 @@ function Invoke-CodexLaunch([string]$id) {
     if ($ce.IsMain) {
         try {
             if ($app.Mode -eq 'msix') {
-                Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$($app.Pfn)!$($app.AppId)"
+                $launched = $false
+                if ($app.AliasExe -and (Test-Path $app.AliasExe)) {
+                    try {
+                        $psi = New-Object System.Diagnostics.ProcessStartInfo
+                        $psi.FileName = $app.AliasExe
+                        $psi.UseShellExecute = $false
+                        if ($psi.EnvironmentVariables.ContainsKey('CODEX_ELECTRON_USER_DATA_PATH')) {
+                            $psi.EnvironmentVariables.Remove('CODEX_ELECTRON_USER_DATA_PATH')
+                        }
+                        [void][System.Diagnostics.Process]::Start($psi)
+                        $launched = $true
+                    } catch {}
+                }
+                if (-not $launched) {
+                    Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$($app.Pfn)!$($app.AppId)"
+                }
             } else {
-                Start-Process -FilePath $app.Exe
+                $psi = New-Object System.Diagnostics.ProcessStartInfo
+                $psi.FileName = $app.Exe
+                $psi.UseShellExecute = $false
+                if ($psi.EnvironmentVariables.ContainsKey('CODEX_ELECTRON_USER_DATA_PATH')) {
+                    $psi.EnvironmentVariables.Remove('CODEX_ELECTRON_USER_DATA_PATH')
+                }
+                [void][System.Diagnostics.Process]::Start($psi)
             }
             return $true
         } catch {
@@ -2048,34 +3160,43 @@ function Invoke-CodexLaunch([string]$id) {
         catch { Show-Toast "Не удалось создать папку CODEX_HOME: $($_.Exception.Message)" -IsError; return $false }
     }
     $ud = if ($ce.UserDataDir) { $ce.UserDataDir } else { Join-Path $script:CodexUserDataRoot $ce.Name }
+    try { $ud = [IO.Path]::GetFullPath($ud).TrimEnd('\') } catch { $ud = $ud.TrimEnd('\') }
     try { New-Item -ItemType Directory -Force $ud | Out-Null } catch {}
 
     try {
-        if ($app.Mode -eq 'exe') {
-            $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = $app.Exe
-            $psi.Arguments = "--user-data-dir=`"$ud`""
-            $psi.UseShellExecute = $false
-            $psi.EnvironmentVariables['CODEX_HOME'] = $ce.CodexHome
-            [void][System.Diagnostics.Process]::Start($psi)
-            return $true
-        } else {
-            if (-not $app.Exe) { Show-Toast 'Не найден исполняемый файл внутри пакета OpenAI.Codex.' -IsError; return $false }
-            $vbs = Join-Path $script:TempDir 'codex-launch.vbs'
-            $vbsCode = @'
+        # Для изоляции userData и CODEX_HOME в Codex Desktop (Electron) нужны оба параметра:
+        # CODEX_ELECTRON_USER_DATA_PATH (иначе app.setPath('userData', ...) перезапишет --user-data-dir) и --user-data-dir.
+        $directExe = if ($app.Mode -eq 'exe') { $app.Exe } elseif ($app.AliasExe -and (Test-Path $app.AliasExe)) { $app.AliasExe } else { '' }
+        if ($directExe) {
+            try {
+                $psi = New-Object System.Diagnostics.ProcessStartInfo
+                $psi.FileName = $directExe
+                $psi.Arguments = "--user-data-dir=`"$ud`""
+                $psi.UseShellExecute = $false
+                $psi.EnvironmentVariables['CODEX_HOME'] = $ce.CodexHome
+                $psi.EnvironmentVariables['CODEX_ELECTRON_USER_DATA_PATH'] = $ud
+                [void][System.Diagnostics.Process]::Start($psi)
+                return $true
+            } catch {
+                if ($app.Mode -ne 'msix' -or -not $app.Exe) { throw }
+            }
+        }
+        if (-not $app.Exe) { Show-Toast 'Не найден исполняемый файл внутри пакета OpenAI.Codex.' -IsError; return $false }
+        $vbs = Join-Path $script:TempDir 'codex-launch.vbs'
+        $vbsCode = @'
 Set sh = CreateObject("WScript.Shell")
 Set env = sh.Environment("Process")
 exe = WScript.Arguments(0)
 codexHome = WScript.Arguments(1)
 userData = WScript.Arguments(2)
 env("CODEX_HOME") = codexHome
+env("CODEX_ELECTRON_USER_DATA_PATH") = userData
 sh.Run """" & exe & """ --user-data-dir=""" & userData & """", 1, False
 '@
-            [IO.File]::WriteAllText($vbs, $vbsCode, [Text.Encoding]::Default)
-            $wArgs = "//B //Nologo `"$vbs`" `"$($app.Exe)`" `"$($ce.CodexHome)`" `"$ud`""
-            Invoke-CommandInDesktopPackage -PackageFamilyName $app.Pfn -AppId $app.AppId -Command 'wscript.exe' -Args $wArgs -ErrorAction Stop
-            return $true
-        }
+        [IO.File]::WriteAllText($vbs, $vbsCode, [Text.Encoding]::Default)
+        $wArgs = "//B //Nologo `"$vbs`" `"$($app.Exe)`" `"$($ce.CodexHome)`" `"$ud`""
+        Invoke-CommandInDesktopPackage -PackageFamilyName $app.Pfn -AppId $app.AppId -Command 'wscript.exe' -Args $wArgs -ErrorAction Stop
+        return $true
     } catch {
         Show-Toast "Не удалось запустить Codex «$($ce.Name)»: $($_.Exception.Message)" -IsError
         return $false
@@ -2087,13 +3208,11 @@ function Invoke-CodexStop([string]$id) {
             elseif ($script:CodexRunning.ContainsKey($id)) { @($script:CodexRunning[$id]) }
             else { @() }
     if (-not $pids.Count) { return }
-    $ok = $true
-    if ((Close-Pids $pids) -eq 0) {
-        foreach ($procId in $pids) {
-            if (-not (Start-BgCommand 'stopmain' $id "taskkill /PID $procId /T /F")) { $ok = $false }
-        }
-    }
-    if ($ok) {
+    # На Windows Codex Desktop не завершается по WM_CLOSE (остаётся в трее), поэтому после закрытия окон завершаем дерево процесса
+    $closed = Close-Pids $pids
+    $killCmds = @($pids | ForEach-Object { "taskkill /PID $_ /T /F" }) -join ' & '
+    $cmd = if ($closed -gt 0) { "ping -n 2 127.0.0.1 >nul & $killCmds" } else { $killCmds }
+    if (Start-BgCommand 'stopcodex' $id $cmd) {
         $script:Pending[$id] = @{ State = 'stopping'; Since = Get-Date }
         Render
     }
@@ -2106,7 +3225,10 @@ function Invoke-Primary([string]$id) {
     if ($id -like 'codex:*') {
         if ($state -eq 'running') {
             $pids = if ($id -eq 'codex:__main__') { @($script:CodexMainPids) } else { @($script:CodexRunning[$id]) }
-            if (-not (Focus-Pids $pids)) { Show-Toast "Окно Codex не найдено. Возможно, оно свёрнуто в трей." }
+            if (-not (Focus-Pids $pids)) {
+                # Если окно Codex свёрнуто в трей, повторный запуск активирует существующий экземпляр (second-instance)
+                [void](Invoke-CodexLaunch $id)
+            }
             return
         }
         if (Invoke-CodexLaunch $id) {
@@ -2353,6 +3475,7 @@ function Remove-CodexEnv([string]$name, [bool]$deleteFiles) {
     $ce = $script:CodexRuntime | Where-Object { $_.Name -eq $name -and -not $_.IsMain } | Select-Object -First 1
     $script:CodexEnvs = @($script:CodexEnvs | Where-Object { $_.Name -ne $name })
     $script:Badges.Remove("codex:$name")
+    $script:Colors.Remove("codex:$name")
     $script:CodexOrder = @($script:CodexOrder | Where-Object { $_ -ne "codex:$name" })
     if ($deleteFiles -and $ce -and -not $ce.Linked) {
         $profDir = Join-Path $script:CodexProfilesDir $name
@@ -2520,6 +3643,11 @@ function Format-Num([double]$v) {
     return ('{0:0}' -f $v)
 }
 
+function Format-ExactNum([double]$v) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    return ([math]::Max(0.0, [math]::Round($v))).ToString('#,0', $inv).Replace(',', ' ')
+}
+
 function Format-Minutes([double]$min) {
     if ($min -lt 1) { return 'меньше минуты' }
     $m = [int][math]::Round($min)
@@ -2675,11 +3803,20 @@ function Get-StatsTargets([string]$id) {
         return @()
     }
     if ($id -eq '__all__') {
-        $ids = @(Resolve-OrderedIds $script:Order (@('__main__') + @($script:Profiles | ForEach-Object { $_.Name })))
         $out = @()
-        foreach ($aid in $ids) {
-            $d = Get-AgyDir $aid
-            if ($d -and (Test-Path $d)) { $out += "$aid=$d" }
+        if (Test-ServiceEnabled 'gemini') {
+            $ids = @(Resolve-OrderedIds $script:Order (@('__main__') + @($script:Profiles | ForEach-Object { $_.Name })))
+            foreach ($aid in $ids) {
+                $d = Get-AgyDir $aid
+                if ($d -and (Test-Path $d)) { $out += "$aid=$d" }
+            }
+        }
+        if (Test-ServiceEnabled 'codex') {
+            $codexIds = @(Resolve-OrderedIds $script:CodexOrder @($script:CodexRuntime | ForEach-Object { $_.Id }))
+            foreach ($cid in $codexIds) {
+                $ce = $script:CodexRuntime | Where-Object { $_.Id -eq $cid } | Select-Object -First 1
+                if ($ce -and $ce.CodexHome -and (Test-Path $ce.CodexHome)) { $out += "$($ce.Id)=$($ce.CodexHome)" }
+            }
         }
         return $out
     }
@@ -2688,24 +3825,258 @@ function Get-StatsTargets([string]$id) {
     return @()
 }
 
+function Get-RefreshUi([string]$which) {
+    if ($which -eq 'stats') {
+        $isCdx = ($script:StatsProvider -eq 'codex') -or ($script:StatsProvider -eq 'mixed' -and [bool]$SvcCodex.IsChecked -and -not [bool]$SvcGemini.IsChecked)
+        return @{
+            Btn     = $StatsRefresh
+            Ring    = $StatsRefreshRing
+            Icon    = $StatsRefreshIcon
+            Rot     = $StatsRefreshRot
+            Scale   = $StatsRefreshScale
+            Wrap    = $StatsProgressWrap
+            Pill    = $StatsProgressPill
+            Trans   = $StatsProgressTrans
+            Body    = $StatsBody
+            IdleTip = 'Пересчитать'
+            BusyTip = 'Пересчёт статистики…'
+            DimOp   = 0.58
+            Accent  = $(if ($isCdx) { '#5FD3A5' } else { '#8AA4FF' })
+            RingBg  = $(if ($isCdx) { '#183027' } else { '#1E2744' })
+        }
+    }
+    $isCdxMain = ($script:Provider -eq 'codex')
+    return @{
+        Btn     = $BtnRefresh
+        Ring    = $BtnRefreshRing
+        Icon    = $BtnRefreshIcon
+        Rot     = $BtnRefreshRot
+        Scale   = $BtnRefreshScale
+        Wrap    = $MainProgressWrap
+        Pill    = $MainProgressPill
+        Trans   = $MainProgressTrans
+        Body    = $List
+        IdleTip = 'Обновить'
+        BusyTip = 'Обновление…'
+        DimOp   = 0.84
+        Accent  = $(if ($isCdxMain) { '#5FD3A5' } else { '#8AA4FF' })
+        RingBg  = $(if ($isCdxMain) { '#183027' } else { '#1E2744' })
+    }
+}
+
+function New-ShimmerBrush([string]$hex) {
+    $c = [Windows.Media.ColorConverter]::ConvertFromString($hex)
+    $transparent = [Windows.Media.Color]::FromArgb(0, $c.R, $c.G, $c.B)
+    $bright = [Windows.Media.Color]::FromArgb(255, $c.R, $c.G, $c.B)
+    $br = New-Object Windows.Media.LinearGradientBrush
+    $br.StartPoint = [Windows.Point]::new(0, 0.5)
+    $br.EndPoint = [Windows.Point]::new(1, 0.5)
+    $br.GradientStops.Add((New-Object Windows.Media.GradientStop($transparent, 0.0)))
+    $br.GradientStops.Add((New-Object Windows.Media.GradientStop($bright, 0.5)))
+    $br.GradientStops.Add((New-Object Windows.Media.GradientStop($transparent, 1.0)))
+    return $br
+}
+
+function Start-RefreshAnim([string]$which) {
+    $st = $script:RefreshAnim[$which]
+    if (-not $st) { return }
+    $ui = Get-RefreshUi $which
+    if (-not $ui.Icon) { return }
+
+    $st.Phase = 'spinning'
+    $st.StartedAt = Get-Date
+    $st.DoneUntil = $null
+
+    $ui.Btn.ToolTip = $ui.BusyTip
+    $ui.Icon.Text = [string][char]0xE72C
+    $ui.Icon.FontWeight = 'Normal'
+    $ui.Icon.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($ui.Accent))
+
+    $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+    $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+    $ui.Scale.ScaleX = 1.0
+    $ui.Scale.ScaleY = 1.0
+
+    $ui.Ring.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($ui.RingBg))
+    $ui.Ring.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($ui.Accent))
+    $ringIn = New-Object Windows.Media.Animation.DoubleAnimation(1.0, [TimeSpan]::FromMilliseconds(150))
+    $ui.Ring.BeginAnimation([Windows.UIElement]::OpacityProperty, $ringIn)
+
+    $spin = New-Object Windows.Media.Animation.DoubleAnimation(0.0, 360.0, [TimeSpan]::FromMilliseconds(720))
+    $spin.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+    $ui.Rot.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, $spin)
+
+    $ui.Pill.Background = New-ShimmerBrush $ui.Accent
+    $ui.Wrap.Visibility = 'Visible'
+    $sweep = New-Object Windows.Media.Animation.DoubleAnimation(-160.0, 470.0, [TimeSpan]::FromMilliseconds(920))
+    $sweep.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+    $ease = New-Object Windows.Media.Animation.SineEase
+    $ease.EasingMode = [Windows.Media.Animation.EasingMode]::EaseInOut
+    $sweep.EasingFunction = $ease
+    $ui.Trans.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $sweep)
+
+    if ($ui.Body) {
+        $dim = New-Object Windows.Media.Animation.DoubleAnimation([double]$ui.DimOp, [TimeSpan]::FromMilliseconds(160))
+        $ui.Body.BeginAnimation([Windows.UIElement]::OpacityProperty, $dim)
+    }
+}
+
+function Complete-RefreshAnim([string]$which, [bool]$isError = $false) {
+    $st = $script:RefreshAnim[$which]
+    if (-not $st) { return }
+    $ui = Get-RefreshUi $which
+    if (-not $ui.Icon) { return }
+
+    $st.Phase = 'done'
+    $st.DoneUntil = (Get-Date).AddMilliseconds(1050)
+
+    $ui.Rot.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, $null)
+    $ui.Rot.Angle = 0.0
+
+    $ui.Trans.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $null)
+    $ui.Wrap.Visibility = 'Collapsed'
+
+    if ($ui.Body) {
+        $undim = New-Object Windows.Media.Animation.DoubleAnimation(1.0, [TimeSpan]::FromMilliseconds(220))
+        $easeOut = New-Object Windows.Media.Animation.CubicEase
+        $easeOut.EasingMode = [Windows.Media.Animation.EasingMode]::EaseOut
+        $undim.EasingFunction = $easeOut
+        $ui.Body.BeginAnimation([Windows.UIElement]::OpacityProperty, $undim)
+    }
+
+    $fgHex = if ($isError) { '#FF8A8A' } else { '#5FD3A5' }
+    $bgHex = if ($isError) { '#321B1D' } else { '#162E25' }
+    $ui.Btn.ToolTip = if ($isError) { 'Ошибка обновления' } else { 'Обновлено' }
+    $ui.Icon.Text = if ($isError) { [string][char]0xE783 } else { [string][char]0xE73E }
+    $ui.Icon.FontWeight = 'Bold'
+    $ui.Icon.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($fgHex))
+    $ui.Ring.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($bgHex))
+    $ui.Ring.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($fgHex))
+
+    $pop = New-Object Windows.Media.Animation.DoubleAnimation(0.55, 1.0, [TimeSpan]::FromMilliseconds(280))
+    $back = New-Object Windows.Media.Animation.BackEase
+    $back.Amplitude = 0.55
+    $back.EasingMode = [Windows.Media.Animation.EasingMode]::EaseOut
+    $pop.EasingFunction = $back
+    $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty, $pop)
+    $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty, $pop)
+}
+
+function Reset-RefreshAnim([string]$which, [switch]$Immediate) {
+    $st = $script:RefreshAnim[$which]
+    if (-not $st) { return }
+    $ui = Get-RefreshUi $which
+    if (-not $ui.Icon) { return }
+
+    $st.Phase = 'idle'
+    $st.StartedAt = $null
+    $st.DoneUntil = $null
+
+    $ui.Rot.BeginAnimation([Windows.Media.RotateTransform]::AngleProperty, $null)
+    $ui.Rot.Angle = 0.0
+    $ui.Trans.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $null)
+    $ui.Wrap.Visibility = 'Collapsed'
+
+    if ($ui.Body) {
+        $ui.Body.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
+        $ui.Body.Opacity = 1.0
+    }
+
+    $ui.Btn.ToolTip = $ui.IdleTip
+    $ui.Icon.Text = [string][char]0xE72C
+    $ui.Icon.FontWeight = 'Normal'
+    $ui.Icon.ClearValue([Windows.Controls.TextBlock]::ForegroundProperty)
+
+    if ($Immediate) {
+        $ui.Ring.BeginAnimation([Windows.UIElement]::OpacityProperty, $null)
+        $ui.Ring.Opacity = 0.0
+        $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+        $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+        $ui.Scale.ScaleX = 1.0
+        $ui.Scale.ScaleY = 1.0
+    } else {
+        $fadeOut = New-Object Windows.Media.Animation.DoubleAnimation(0.0, [TimeSpan]::FromMilliseconds(200))
+        $ui.Ring.BeginAnimation([Windows.UIElement]::OpacityProperty, $fadeOut)
+        $softIn = New-Object Windows.Media.Animation.DoubleAnimation(0.82, 1.0, [TimeSpan]::FromMilliseconds(160))
+        $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleXProperty, $softIn)
+        $ui.Scale.BeginAnimation([Windows.Media.ScaleTransform]::ScaleYProperty, $softIn)
+    }
+}
+
+function Update-RefreshAnimations {
+    $now = Get-Date
+    $ms = $script:RefreshAnim['main']
+    if ($ms.Phase -eq 'spinning') {
+        $el = ($now - $ms.StartedAt).TotalMilliseconds
+        $allIdle = (-not $script:StatusAsync) -and (-not $script:QuotaAsync) -and (-not $script:CodexQuotaAsync)
+        if (($allIdle -and $el -ge 650) -or $el -ge 20000) {
+            Complete-RefreshAnim 'main' $false
+        }
+    } elseif ($ms.Phase -eq 'done' -and $ms.DoneUntil -and $now -ge $ms.DoneUntil) {
+        Reset-RefreshAnim 'main'
+    }
+
+    $ss = $script:RefreshAnim['stats']
+    if ($ss.Phase -eq 'spinning') {
+        $el = ($now - $ss.StartedAt).TotalMilliseconds
+        if (((-not $script:StatsLoading) -and $el -ge 600) -or $el -ge 30000) {
+            Complete-RefreshAnim 'stats' ([bool]$script:StatsError)
+        }
+    } elseif ($ss.Phase -eq 'done' -and $ss.DoneUntil -and $now -ge $ss.DoneUntil) {
+        Reset-RefreshAnim 'stats'
+    }
+}
+
 function Start-Stats([string]$id) {
     $targets = @(Get-StatsTargets $id)
     $script:StatsError = ''
+    $script:StatsLoading = $false
+    Start-RefreshAnim 'stats'
     if (-not $targets.Count) {
         $script:StatsData[$id] = [pscustomobject]@{ conversations = 0; rows = @(); acc_rows = @(); activity = @(); convs = @(); At = Get-Date }
     } elseif (-not (Test-Path $script:StatsPy)) {
         $script:StatsError = 'Рядом с загрузчиком нет stats.py.'
     } else {
-        $flag = if ($id -like 'codex:*') { '--codex ' } else { '' }
+        $flag = if ($id -eq '__all__') { '--mixed ' } elseif ($id -like 'codex:*') { '--codex ' } else { '' }
         $argStr = ($targets | ForEach-Object { '"' + ([string]$_).Replace('"', '') + '"' }) -join ' '
         $script:StatsLoading = (Start-BgCommand 'stats' $id ('"' + $script:Python + '" -I "' + $script:StatsPy + '" ' + $flag + $argStr))
     }
     Render-Stats
 }
 
+function Update-StatsHeaderSub {
+    if ($script:StatsKey -ne '__all__') { return }
+    $agyCount = 1 + $script:Profiles.Count
+    $cdxCount = $script:CodexRuntime.Count
+    $incG = (Test-ServiceEnabled 'gemini') -and [bool]$SvcGemini.IsChecked
+    $incC = (Test-ServiceEnabled 'codex') -and [bool]$SvcCodex.IsChecked
+    if ($incG -and $incC) {
+        if ($cdxCount -gt 0) { $StatsSub.Text = "$agyCount Gemini · $cdxCount Codex · общая сводка" }
+        else { $StatsSub.Text = "$agyCount $(Get-Plural $agyCount 'аккаунт' 'аккаунта' 'аккаунтов') · общая сводка" }
+    } elseif ($incG) {
+        $StatsSub.Text = "Только Gemini · $agyCount $(Get-Plural $agyCount 'аккаунт' 'аккаунта' 'аккаунтов')"
+    } elseif ($incC) {
+        $StatsSub.Text = "Только Codex (GPT) · $cdxCount $(Get-Plural $cdxCount 'окружение' 'окружения' 'окружений')"
+    } else {
+        $StatsSub.Text = 'Сервисы не выбраны'
+    }
+}
+
 function Show-Stats([string]$id) {
+    if ($script:StatsKey -ne $id) { $script:StatsSelectedDay = $null }
     $script:StatsKey = $id
-    $script:StatsProvider = if ($id -like 'codex:*') { 'codex' } else { 'gemini' }
+    $script:StatsProvider = if ($id -eq '__all__') { 'mixed' } elseif ($id -like 'codex:*') { 'codex' } else { 'gemini' }
+    if ($id -eq '__all__') {
+        $gOn = Test-ServiceEnabled 'gemini'
+        $cOn = Test-ServiceEnabled 'codex'
+        $SvcGemini.Visibility = if ($gOn) { 'Visible' } else { 'Collapsed' }
+        $SvcCodex.Visibility = if ($cOn) { 'Visible' } else { 'Collapsed' }
+        if (-not $gOn) { $SvcGemini.IsChecked = $false } elseif (-not $cOn) { $SvcGemini.IsChecked = $true }
+        if (-not $cOn) { $SvcCodex.IsChecked = $false } elseif (-not $gOn) { $SvcCodex.IsChecked = $true }
+        $StatsServicesRow.Visibility = if ($gOn -and $cOn) { 'Visible' } else { 'Collapsed' }
+    } else {
+        $StatsServicesRow.Visibility = 'Collapsed'
+    }
     if ($id -eq 'codex:__all__') {
         $count = $script:CodexRuntime.Count
         $StatsTitle.Text = 'Статистика · Codex (все)'
@@ -2717,9 +4088,8 @@ function Show-Stats([string]$id) {
         $StatsTitle.Text = "Статистика · $title"
         $StatsSub.Text = if ($email) { $email } else { 'Локальные сессии Codex' }
     } elseif ($id -eq '__all__') {
-        $count = 1 + $script:Profiles.Count
         $StatsTitle.Text = 'Статистика · Все аккаунты'
-        $StatsSub.Text = "$count $(Get-Plural $count 'аккаунт' 'аккаунта' 'аккаунтов') · общая сводка"
+        Update-StatsHeaderSub
     } else {
         $inf = $script:Info[$id]
         $email = if ($inf) { [string]$inf.Email } else { '' }
@@ -2734,12 +4104,14 @@ function Show-Stats([string]$id) {
     }
     $StatsOverlay.Visibility = 'Visible'
     $cached = $script:StatsData[$id]
-    if (-not $cached -or ((Get-Date) - $cached.At).TotalSeconds -gt 30) { Start-Stats $id } else { Render-Stats }
+    if (-not $cached -or ((Get-Date) - $cached.At).TotalSeconds -gt 30) { Start-Stats $id }
+    else { Reset-RefreshAnim 'stats' -Immediate; Render-Stats }
 }
 
-function Get-TileXaml([string]$label, [string]$value, [string]$sub) {
+function Get-TileXaml([string]$label, [string]$value, [string]$sub, [string]$tip = '') {
+    $tipAttr = if ($tip) { " ToolTip=`"$((Esc $tip) -replace "`n", '&#10;')`"" } else { '' }
     @"
-<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,8,8">
+<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,8,8"$tipAttr>
   <StackPanel>
     <TextBlock Text="$(Esc $label)" FontSize="11.5" Foreground="#8E8E96"/>
     <TextBlock Text="$(Esc $value)" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -2753,8 +4125,104 @@ function Get-SectionXaml([string]$text) {
     "<TextBlock Text=`"$(Esc $text)`" FontSize=`"12`" Foreground=`"#8E8E96`" Margin=`"2,10,0,6`"/>"
 }
 
+function Get-StatsAccountLabel([string]$accId) {
+    if ($accId -eq '__main__') {
+        $mt = Get-AccountTitle '__main__'
+        if ($mt -eq 'Основной') { return 'Основной · Gemini' }
+        return "$mt · Основной"
+    }
+    if ($accId -like 'codex:*') {
+        $ce = $script:CodexRuntime | Where-Object { $_.Id -eq $accId } | Select-Object -First 1
+        $nm = if ($ce) { $ce.Title } else { $accId.Substring(6) }
+        if ($script:StatsProvider -eq 'mixed') { return "$nm · Codex" }
+        return $nm
+    }
+    return $accId
+}
+
+function Test-IsGptRow($r) {
+    if (-not $r) { return $false }
+    if ($r.PSObject.Properties['p'] -and [string]$r.p -eq 'codex') { return $true }
+    $k = ("$(if ($r.PSObject.Properties['m']) { $r.m } else { '' }) $(if ($r.PSObject.Properties['name']) { $r.name } else { '' })").ToLowerInvariant()
+    return ($k -match '\b(gpt|codex|o1|o3|o4)\b')
+}
+
+function Update-SelectedStatsDay {
+    $ctx = $script:StatsDayContext
+    if (-not $ctx) { return }
+    $selKey = $script:StatsSelectedDay
+    $selectedMeta = $null
+    foreach ($k in $ctx.Cells.Keys) {
+        $c = $ctx.Cells[$k]
+        $isSel = ($selKey -and $k -eq $selKey)
+        $c.SelBg.Visibility = if ($isSel) { 'Visible' } else { 'Collapsed' }
+        if ($c.GemSeg) {
+            $gHex = if ($isSel) { '#BCCBFF' } else { '#8AA4FF' }
+            $c.GemSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($gHex))
+        }
+        if ($c.GptSeg) {
+            $cHex = if ($isSel) { '#8FE8C4' } else { '#5FD3A5' }
+            $c.GptSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($cHex))
+        }
+        if ($c.SingleBar) {
+            $colHex = if ($isSel) { $c.Meta.ActiveColor } else { $c.Meta.NormalColor }
+            $c.SingleBar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($colHex))
+        }
+        if ($isSel) { $selectedMeta = $c.Meta }
+    }
+    if (-not $selectedMeta) {
+        $ctx.DetailBox.Visibility = 'Collapsed'
+        return
+    }
+    $m = $selectedMeta
+    $todayStr = (Get-Date).Date.ToString('yyyy-MM-dd')
+    $dateText = $m.Date.ToString('d MMMM, dddd')
+    if ($m.Key -eq $todayStr) { $dateText += ' · сегодня' }
+    $ctx.DetailDate.Text = $dateText
+
+    $tokInt = [int64][math]::Round($m.Tok)
+    $ctx.DetailTokens.Text = "$(Format-ExactNum $m.Tok) $(Get-Plural $tokInt 'токен' 'токена' 'токенов')"
+
+    if ($m.Busy) {
+        $parts = @()
+        if ($m.Tok -gt 0) {
+            $parts += "вход $(Format-ExactNum $m.In)"
+            if ($m.Cache -gt 0) { $parts += "кеш $(Format-ExactNum $m.Cache)" }
+            $parts += "выход $(Format-ExactNum $m.Out)"
+            if ($m.Think -gt 0) { $parts += "размышления $(Format-ExactNum $m.Think)" }
+            $parts += "$(Format-ExactNum $m.Req) $(Get-Plural ([int64][math]::Round($m.Req)) 'запрос' 'запроса' 'запросов')"
+        }
+        if ($m.Min -gt 0) { $parts += (Format-Minutes $m.Min) }
+        if ($m.Cost -ge 0.005) { $parts += "~$(Format-Usd $m.Cost)" }
+        if (-not $parts.Count) { $parts += 'активность из каталога чатов' }
+        $ctx.DetailSub.Text = $parts -join ' · '
+        $extraLines = @()
+        if ($m.Mixed -and (($m.GTok -gt 0 -or $m.GMin -gt 0) -and ($m.CTok -gt 0 -or $m.CMin -gt 0))) {
+            $gPart = "Gemini: $(Format-Num $m.GTok)"
+            if ($m.GMin -gt 0) { $gPart += " ($(Format-Minutes $m.GMin))" }
+            $cPart = "GPT: $(Format-Num $m.CTok)"
+            if ($m.CMin -gt 0) { $cPart += " ($(Format-Minutes $m.CMin))" }
+            $extraLines += "$gPart · $cPart"
+        }
+        if ($m.Accs -and $m.Accs.Count -gt 1) {
+            $extraLines += (($m.Accs | ForEach-Object { "$($_.Label): $(Format-ExactNum $_.Tok)" }) -join ' · ')
+        }
+        if ($extraLines.Count) {
+            $ctx.DetailAccs.Text = $extraLines -join "`n"
+            $ctx.DetailAccs.Visibility = 'Visible'
+        } else {
+            $ctx.DetailAccs.Visibility = 'Collapsed'
+        }
+    } else {
+        $ctx.DetailSub.Text = 'В этот день активности не было'
+        $ctx.DetailAccs.Visibility = 'Collapsed'
+    }
+    $ctx.DetailBox.Visibility = 'Visible'
+}
+
 function Render-Stats {
     $StatsBody.Children.Clear()
+    $script:StatsDayContext = $null
     $data = $script:StatsData[$script:StatsKey]
     if (-not $data -or $script:StatsError) {
         $msg = if ($script:StatsError) { $script:StatsError } elseif ($script:StatsLoading) { 'Считаем статистику…' } else { 'Нет данных.' }
@@ -2767,28 +4235,78 @@ function Render-Stats {
     $from = switch ($script:StatsPeriod) { 'today' { $today } '7' { $today.AddDays(-6) } '30' { $today.AddDays(-29) } default { $null } }
     $fromStr = if ($from) { $from.ToString('yyyy-MM-dd') } else { '' }
     $isAllMode = ($script:StatsKey -eq '__all__' -or $script:StatsKey -eq 'codex:__all__')
+    $isMixedMode = ($script:StatsProvider -eq 'mixed')
+    $incGemini = if ($isMixedMode) { [bool]$SvcGemini.IsChecked } else { $script:StatsProvider -ne 'codex' }
+    $incCodex  = if ($isMixedMode) { [bool]$SvcCodex.IsChecked }  else { $script:StatsProvider -eq 'codex' }
+    if ($isMixedMode -and -not $incGemini -and -not $incCodex) {
+        Add-StatsXaml "<TextBlock Text=`"Выберите хотя бы один сервис (Gemini или Codex).`" Foreground=`"#8E8E96`" Margin=`"2,16,0,0`" TextWrapping=`"Wrap`"/>"
+        return
+    }
+    $showMixedVisual = $isMixedMode -and $incGemini -and $incCodex
+    $showCodexAccent = ($script:StatsProvider -eq 'codex') -or ($isMixedMode -and $incCodex -and -not $incGemini)
 
-    $rows = @($data.rows | Where-Object { $_ -and $_.d -ge $fromStr })
-    $acts = @($data.activity | Where-Object { $_ -and $_.d -ge $fromStr })
-    $convCount = @($data.convs | Where-Object { @($_ | Where-Object { $_ -ge $fromStr }).Count -gt 0 }).Count
+    $rows = @($data.rows | Where-Object {
+        if (-not $_ -or $_.d -lt $fromStr) { return $false }
+        $isCdx = ($_.PSObject.Properties['p'] -and [string]$_.p -eq 'codex')
+        if ($isCdx) { return $incCodex } else { return $incGemini }
+    })
+    $allActs = @(foreach ($a in @($data.activity | Where-Object { $_ })) {
+        $gMin = if ($a.PSObject.Properties['g_min']) { [double]$a.g_min } else { if ($script:StatsProvider -eq 'codex') { 0.0 } else { [double]$a.min } }
+        $cMin = if ($a.PSObject.Properties['c_min']) { [double]$a.c_min } else { if ($script:StatsProvider -eq 'codex') { [double]$a.min } else { 0.0 } }
+        $gSt = if ($a.PSObject.Properties['g_steps']) { [int]$a.g_steps } else { if ($script:StatsProvider -eq 'codex') { 0 } else { [int]$a.steps } }
+        $cSt = if ($a.PSObject.Properties['c_steps']) { [int]$a.c_steps } else { if ($script:StatsProvider -eq 'codex') { [int]$a.steps } else { 0 } }
+        $useMin = if ($incGemini -and $incCodex) { [double]$a.min } elseif ($incCodex) { $cMin } else { $gMin }
+        $useSt  = if ($incGemini -and $incCodex) { [int]$a.steps } elseif ($incCodex) { $cSt } else { $gSt }
+        if ($useMin -gt 0 -or $useSt -gt 0) {
+            [pscustomobject]@{
+                d = [string]$a.d
+                min = $useMin
+                g_min = $(if ($incGemini) { $gMin } else { 0.0 })
+                c_min = $(if ($incCodex) { $cMin } else { 0.0 })
+                steps = $useSt
+            }
+        }
+    })
+    $acts = @($allActs | Where-Object { $_.d -ge $fromStr })
+    $convSrc = if ($isMixedMode -and $incGemini -and -not $incCodex -and $data.PSObject.Properties['convs_g']) { $data.convs_g }
+               elseif ($isMixedMode -and $incCodex -and -not $incGemini -and $data.PSObject.Properties['convs_c']) { $data.convs_c }
+               else { $data.convs }
+    $convCount = @($convSrc | Where-Object { @($_ | Where-Object { $_ -ge $fromStr }).Count -gt 0 }).Count
 
-    # агрегаты по моделям и по дням
+    # агрегаты по моделям, провайдерам и по дням
     $models = @{}
     $byDay = @{}
     $tot = @{ N = 0.0; In = 0.0; Out = 0.0; Think = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0 }
+    $provSum = @{ GTok = 0.0; CTok = 0.0; GCost = 0.0; CCost = 0.0; GN = 0.0; CN = 0.0 }
     foreach ($r in $rows) {
-        if (-not $models.ContainsKey($r.m)) {
-            $models[$r.m] = [pscustomobject]@{ M = [string]$r.m; Name = [string]$r.name; N = 0.0; In = 0.0; Out = 0.0; Think = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0; Ttft = 0.0; Cr = 0.0 }
+        $isGpt = Test-IsGptRow $r
+        $mKey = "$(if ($isGpt) { 'gpt' } else { 'gem' })|$($r.m)"
+        if (-not $models.ContainsKey($mKey)) {
+            $models[$mKey] = [pscustomobject]@{ M = [string]$r.m; Name = [string]$r.name; IsGpt = $isGpt; N = 0.0; In = 0.0; Out = 0.0; Think = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0; Ttft = 0.0; Cr = 0.0 }
         }
         $cw = if ($r.PSObject.Properties['cw']) { [double]$r.cw } else { 0.0 }
-        $a = $models[$r.m]
+        $a = $models[$mKey]
         $a.N += $r.n; $a.In += $r.'in'; $a.Out += $r.out; $a.Think += $r.think; $a.Cache += $r.cache; $a.Cw += $cw
         $a.Gen += $r.gen; $a.Ttft += $r.ttft; $a.Cr += $r.cr
         if (-not $a.Name -and $r.name) { $a.Name = [string]$r.name }
         $tot.N += $r.n; $tot.In += $r.'in'; $tot.Out += $r.out; $tot.Think += $r.think; $tot.Cache += $r.cache; $tot.Cw += $cw; $tot.Gen += $r.gen
-        if (-not $byDay.ContainsKey($r.d)) { $byDay[$r.d] = @{ N = 0.0; Tok = 0.0 } }
-        $byDay[$r.d].N += $r.n
-        $byDay[$r.d].Tok += $r.'in' + $r.cache + $r.out
+        if (-not $byDay.ContainsKey($r.d)) {
+            $byDay[$r.d] = @{ N = 0.0; Tok = 0.0; In = 0.0; Cache = 0.0; Out = 0.0; Think = 0.0; Cost = 0.0; GTok = 0.0; CTok = 0.0 }
+        }
+        $rRate = Get-ModelPricing ([string]$r.m) ([string]$r.name)
+        $rCost = (Get-TokenCost ([double]$r.'in') ([double]$r.cache) $cw ([double]$r.out) $rRate).Total
+        $rTok = [double]$r.'in' + [double]$r.cache + [double]$r.out
+        $bd = $byDay[$r.d]
+        $bd.N += $r.n; $bd.In += $r.'in'; $bd.Cache += $r.cache; $bd.Out += $r.out; $bd.Think += $r.think
+        $bd.Tok += $rTok
+        $bd.Cost += $rCost
+        if ($isGpt) {
+            $bd.CTok += $rTok
+            $provSum.CTok += $rTok; $provSum.CCost += $rCost; $provSum.CN += $r.n
+        } else {
+            $bd.GTok += $rTok
+            $provSum.GTok += $rTok; $provSum.GCost += $rCost; $provSum.GN += $r.n
+        }
     }
     $actMin = [double](($acts | Measure-Object -Property min -Sum).Sum)
     $actDays = @($acts | Where-Object { $_.steps -gt 0 }).Count
@@ -2809,10 +4327,11 @@ function Render-Stats {
         $lName = if ($sp.Level) { $sp.Level } else { 'Обычный' }
         if (-not $modelGroups.ContainsKey($gName)) {
             $modelGroups[$gName] = [pscustomobject]@{
-                Group = $gName; N = 0.0; In = 0.0; Out = 0.0; Think = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0; Ttft = 0.0; Cr = 0.0; Cost = 0.0; Rate = $rate; Levels = @{}
+                Group = $gName; IsGpt = $m.IsGpt; N = 0.0; In = 0.0; Out = 0.0; Think = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0; Ttft = 0.0; Cr = 0.0; Cost = 0.0; Rate = $rate; Levels = @{}
             }
         }
         $g = $modelGroups[$gName]
+        if ($m.IsGpt) { $g.IsGpt = $true }
         $g.N += $m.N; $g.In += $m.In; $g.Out += $m.Out; $g.Think += $m.Think; $g.Cache += $m.Cache; $g.Cw += $m.Cw
         $g.Gen += $m.Gen; $g.Ttft += $m.Ttft; $g.Cr += $m.Cr; $g.Cost += $mc.Total
         if (-not $g.Levels.ContainsKey($lName)) {
@@ -2827,8 +4346,10 @@ function Render-Stats {
 
     # плитки с итогами
     $genSub = if ($tot.Gen -gt 0) { "генерация $(Format-Secs $tot.Gen)" } else { "$actDays $(Get-Plural $actDays 'день' 'дня' 'дней')" }
+    $tokTipParts = @("Точно: $(Format-ExactNum $tokens) $(Get-Plural ([int64][math]::Round($tokens)) 'токен' 'токена' 'токенов')", "Вход: $(Format-ExactNum $tot.In)", "Кеш: $(Format-ExactNum $tot.Cache)", "Выход: $(Format-ExactNum $tot.Out)")
+    if ($tot.Think -gt 0) { $tokTipParts += "Размышления: $(Format-ExactNum $tot.Think)" }
     $tiles = (Get-TileXaml 'Запросы' (Format-Num $tot.N) "$($modelGroups.Count) $(Get-Plural $modelGroups.Count 'модель' 'модели' 'моделей')") +
-             (Get-TileXaml 'Токены' (Format-Num $tokens) "выход $(Format-Num $tot.Out) · кеш $(Format-Num $tot.Cache)") +
+             (Get-TileXaml 'Токены' (Format-Num $tokens) "выход $(Format-Num $tot.Out) · кеш $(Format-Num $tot.Cache)" ($tokTipParts -join "`n")) +
              (Get-TileXaml 'Активность' (Format-Minutes $actMin) "$actDays $(Get-Plural $actDays 'день' 'дня' 'дней') с работой") +
              (Get-TileXaml 'Разговоры' ([string]$convCount) $genSub)
     Add-StatsXaml "<UniformGrid Columns=`"2`" Margin=`"0,4,-8,0`">$tiles</UniformGrid>"
@@ -2856,14 +4377,68 @@ function Render-Stats {
 </Border>
 "@
 
+    # доля Gemini vs GPT в общей статистике
+    if ($showMixedVisual -and $provSum.GTok -gt 0 -and $provSum.CTok -gt 0) {
+        $pTot = $provSum.GTok + $provSum.CTok
+        $gShare = $provSum.GTok / $pTot
+        $cShare = $provSum.CTok / $pTot
+        $gPct = [int][math]::Round($gShare * 100)
+        $cPct = 100 - $gPct
+        $gBarW = [math]::Max($gShare, 0.02)
+        $cBarW = [math]::Max($cShare, 0.02)
+        $gTxt = "Gemini · $gPct% ($(Format-Num $provSum.GTok) · ~$(Format-Usd $provSum.GCost))"
+        $cTxt = "GPT · $cPct% ($(Format-Num $provSum.CTok) · ~$(Format-Usd $provSum.CCost))"
+        Add-StatsXaml @"
+<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,8">
+  <StackPanel>
+    <Grid Margin="0,0,0,7">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Ellipse Width="7" Height="7" Fill="#8AA4FF" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock Text="$(Esc $gTxt)" FontSize="11.5" Foreground="#C9D4FF" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+        <Ellipse Width="7" Height="7" Fill="#5FD3A5" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock Text="$(Esc $cTxt)" FontSize="11.5" Foreground="#A9EBD0"/>
+      </StackPanel>
+    </Grid>
+    <Border CornerRadius="3" Height="6" ClipToBounds="True" Background="#2A2A31">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="$($gBarW.ToString('0.###', $inv))*"/>
+          <ColumnDefinition Width="$($cBarW.ToString('0.###', $inv))*"/>
+        </Grid.ColumnDefinitions>
+        <Border Grid.Column="0" Background="#8AA4FF"/>
+        <Border Grid.Column="1" Background="#5FD3A5"/>
+      </Grid>
+    </Border>
+  </StackPanel>
+</Border>
+"@
+    }
+
     # активность по дням
     if ($script:StatsPeriod -ne 'today') {
         $actByDay = @{}
-        foreach ($a in @($data.activity)) { if ($a) { $actByDay[[string]$a.d] = $a } }
+        foreach ($a in @($allActs)) { if ($a) { $actByDay[[string]$a.d] = $a } }
+        $accByDay = @{}
+        if ($isAllMode -and $data.PSObject.Properties['acc_rows']) {
+            foreach ($ar in @($data.acc_rows | Where-Object {
+                if (-not $_ -or $_.d -lt $fromStr) { return $false }
+                $isCdx = ([string]$_.a -like 'codex:*')
+                if ($isCdx) { return $incCodex } else { return $incGemini }
+            })) {
+                $dk = [string]$ar.d
+                $ak = [string]$ar.a
+                if (-not $accByDay.ContainsKey($dk)) { $accByDay[$dk] = @{} }
+                if (-not $accByDay[$dk].ContainsKey($ak)) { $accByDay[$dk][$ak] = 0.0 }
+                $accByDay[$dk][$ak] += [double]$ar.'in' + [double]$ar.cache + [double]$ar.out
+            }
+        }
         $days = switch ($script:StatsPeriod) {
             '7' { 7 } '30' { 30 }
             default {
-                $firstAct = @($data.activity | Where-Object { $_ })
+                $firstAct = @($allActs | Where-Object { $_ })
                 $first = if ($firstAct.Count) { [datetime]::ParseExact([string]$firstAct[0].d, 'yyyy-MM-dd', $inv) } else { $today }
                 [int][math]::Min([math]::Max(($today - $first).TotalDays + 1, 7), 60)
             }
@@ -2873,39 +4448,200 @@ function Render-Stats {
             $k = $today.AddDays(-$i).ToString('yyyy-MM-dd')
             if ($actByDay[$k] -and [double]$actByDay[$k].min -gt $maxMin) { $maxMin = [double]$actByDay[$k].min }
         }
-        $cells = ''
+
+        $firstLabel = $today.AddDays(-($days - 1)).ToString('d MMM')
+        $accentColor = if ($showCodexAccent) { '#5FD3A5' } else { '#8AA4FF' }
+        $activeBarHex = if ($showCodexAccent) { '#8FE8C4' } else { '#BCCBFF' }
+        $selBgHex = if ($showCodexAccent) { '#1D2C27' } else { '#24283A' }
+        $legendXaml = if ($showMixedVisual) {
+            '<StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0"><Ellipse Width="6" Height="6" Fill="#8AA4FF" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="Gemini" FontSize="10.5" Foreground="#8E8E96" Margin="0,0,8,0"/><Ellipse Width="6" Height="6" Fill="#5FD3A5" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="GPT" FontSize="10.5" Foreground="#8E8E96"/></StackPanel>'
+        } else { '' }
+
+        $daySection = [Windows.Markup.XamlReader]::Parse(@"
+<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid Margin="2,10,2,6">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <TextBlock Text="Активность по дням" FontSize="12" Foreground="#8E8E96" VerticalAlignment="Center"/>
+      $legendXaml
+    </StackPanel>
+    <TextBlock Grid.Column="1" Text="нажмите на день" FontSize="11" Foreground="#64646C" VerticalAlignment="Center"/>
+  </Grid>
+  <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="10,10,10,8">
+    <StackPanel>
+      <UniformGrid x:Name="ActGrid" Rows="1" Columns="$days" Height="58"/>
+      <Grid Margin="2,6,2,0">
+        <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76"/>
+        <TextBlock Text="сегодня" FontSize="11" Foreground="#6E6E76" HorizontalAlignment="Right"/>
+      </Grid>
+      <Border x:Name="DayDetailBox" BorderBrush="#25252B" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0" Visibility="Collapsed">
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="DayDetailDate" FontSize="12" FontWeight="SemiBold" Foreground="#ECECEE" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="DayDetailTokens" Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" Foreground="$accentColor" Margin="8,0,0,0"/>
+          </Grid>
+          <TextBlock x:Name="DayDetailSub" FontSize="11" Foreground="#9A9AA2" Margin="0,3,0,0" TextWrapping="Wrap"/>
+          <TextBlock x:Name="DayDetailAccs" FontSize="11" Foreground="#787882" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </Border>
+</StackPanel>
+"@)
+
+        $actGrid = $daySection.FindName('ActGrid')
+        $dayCellStyle = $Window.FindResource('DayBarCell')
+        $selBgBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($selBgHex))
+        $dayCells = @{}
+
         for ($i = $days - 1; $i -ge 0; $i--) {
             $day = $today.AddDays(-$i); $k = $day.ToString('yyyy-MM-dd')
-            $min = if ($actByDay[$k]) { [double]$actByDay[$k].min } else { 0.0 }
-            $req = if ($byDay[$k]) { $byDay[$k].N } else { 0 }
-            $tok = if ($byDay[$k]) { $byDay[$k].Tok } else { 0 }
-            $busy = $min -gt 0 -or $req -gt 0
+            $actObj = $actByDay[$k]
+            $min = if ($actObj) { [double]$actObj.min } else { 0.0 }
+            $gMin = if ($actObj -and $actObj.PSObject.Properties['g_min']) { [double]$actObj.g_min } else { 0.0 }
+            $cMin = if ($actObj -and $actObj.PSObject.Properties['c_min']) { [double]$actObj.c_min } else { 0.0 }
+            $dStat = $byDay[$k]
+            $req = if ($dStat) { $dStat.N } else { 0.0 }
+            $tok = if ($dStat) { $dStat.Tok } else { 0.0 }
+            $gTok = if ($dStat) { $dStat.GTok } else { 0.0 }
+            $cTok = if ($dStat) { $dStat.CTok } else { 0.0 }
+            $inTok = if ($dStat) { $dStat.In } else { 0.0 }
+            $cacheTok = if ($dStat) { $dStat.Cache } else { 0.0 }
+            $outTok = if ($dStat) { $dStat.Out } else { 0.0 }
+            $thinkTok = if ($dStat) { $dStat.Think } else { 0.0 }
+            $dayCost = if ($dStat) { $dStat.Cost } else { 0.0 }
+            $busy = $min -gt 0 -or $req -gt 0 -or $tok -gt 0
+
             $h = if ($busy -and $maxMin -gt 0) { [math]::Max(4, 56 * $min / $maxMin) } elseif ($busy) { 4 } else { 2 }
-            $color = if ($busy) { $(if ($script:StatsProvider -eq 'codex') { '#5FD3A5' } else { '#8AA4FF' }) } else { '#2A2A31' }
-            $tip = "$($day.ToString('d MMMM, dddd'))&#10;Активность: $(Format-Minutes $min)&#10;Запросы: $req · токены: $(Format-Num $tok)"
-            if (-not $busy) { $tip = "$($day.ToString('d MMMM, dddd'))&#10;Без работы" }
-            $cells += "<Border Background=`"Transparent`" ToolTip=`"$tip`"><Border VerticalAlignment=`"Bottom`" Height=`"$($h.ToString('0.#', $inv))`" CornerRadius=`"2`" Background=`"$color`" Margin=`"1.5,0`"/></Border>"
+            $color = if ($busy) { $accentColor } else { '#2A2A31' }
+            $selBarColor = if ($busy) { $activeBarHex } else { '#525260' }
+            $tip = if ($busy) {
+                $tLines = @("$($day.ToString('d MMMM, dddd'))", "Активность: $(Format-Minutes $min)")
+                if ($showMixedVisual -and (($gMin -gt 0 -or $gTok -gt 0) -and ($cMin -gt 0 -or $cTok -gt 0))) {
+                    $tLines += "Gemini: $(Format-Minutes $gMin) · GPT: $(Format-Minutes $cMin)"
+                } elseif ($showMixedVisual -and ($cMin -gt 0 -or $cTok -gt 0)) {
+                    $tLines += "GPT / Codex"
+                }
+                if ($tok -gt 0) { $tLines += "Запросы: $(Format-ExactNum $req) · токены: $(Format-ExactNum $tok)" }
+                $tLines += 'Нажмите для подробностей'
+                $tLines -join "`n"
+            } else {
+                "$($day.ToString('d MMMM, dddd'))`nБез работы · 0 токенов"
+            }
+
+            $dayAccs = @()
+            if ($isAllMode -and $accByDay.ContainsKey($k)) {
+                $dayAccs = @($accByDay[$k].GetEnumerator() | Where-Object { $_.Value -gt 0 } | Sort-Object Value -Descending | ForEach-Object {
+                    [pscustomobject]@{ Label = (Get-StatsAccountLabel ([string]$_.Key)); Tok = [double]$_.Value }
+                })
+            }
+
+            $cell = New-Object Windows.Controls.Border
+            $cell.Style = $dayCellStyle
+            $cell.Tag = $k
+            $cell.ToolTip = $tip
+            $cellGrid = New-Object Windows.Controls.Grid
+            $selBg = New-Object Windows.Controls.Border
+            $selBg.CornerRadius = [Windows.CornerRadius]::new(4)
+            $selBg.Background = $selBgBrush
+            $selBg.Visibility = 'Collapsed'
+
+            $gemSeg = $null
+            $gptSeg = $null
+            $singleBar = $null
+            $bar = New-Object Windows.Controls.Border
+            $bar.VerticalAlignment = 'Bottom'
+            $bar.Height = $h
+            $bar.CornerRadius = [Windows.CornerRadius]::new(2)
+            $bar.Margin = [Windows.Thickness]::new(1.5, 0, 1.5, 0)
+
+            if ($showMixedVisual -and $busy) {
+                $gw = if (($gMin + $cMin) -gt 0) { $gMin } else { $gTok }
+                $cw = if (($gMin + $cMin) -gt 0) { $cMin } else { $cTok }
+                if ($gw -gt 0 -and $cw -gt 0) {
+                    $bar.ClipToBounds = $true
+                    $gFrac = $gw / ($gw + $cw)
+                    $cFrac = $cw / ($gw + $cw)
+                    $gStar = [math]::Max($gFrac, 0.12)
+                    $cStar = [math]::Max($cFrac, 0.12)
+                    $stackGrid = New-Object Windows.Controls.Grid
+                    $rd1 = New-Object Windows.Controls.RowDefinition
+                    $rd1.Height = New-Object Windows.GridLength($gStar, [Windows.GridUnitType]::Star)
+                    $rd2 = New-Object Windows.Controls.RowDefinition
+                    $rd2.Height = New-Object Windows.GridLength($cStar, [Windows.GridUnitType]::Star)
+                    [void]$stackGrid.RowDefinitions.Add($rd1)
+                    [void]$stackGrid.RowDefinitions.Add($rd2)
+                    $gemSeg = New-Object Windows.Controls.Border
+                    $gemSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+                    [Windows.Controls.Grid]::SetRow($gemSeg, 0)
+                    $gptSeg = New-Object Windows.Controls.Border
+                    $gptSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5FD3A5'))
+                    [Windows.Controls.Grid]::SetRow($gptSeg, 1)
+                    [void]$stackGrid.Children.Add($gemSeg)
+                    [void]$stackGrid.Children.Add($gptSeg)
+                    $bar.Child = $stackGrid
+                } elseif ($cw -gt 0) {
+                    $gptSeg = $bar
+                    $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5FD3A5'))
+                } else {
+                    $gemSeg = $bar
+                    $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+                }
+            } else {
+                $singleBar = $bar
+                $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($color))
+            }
+
+            [void]$cellGrid.Children.Add($selBg)
+            [void]$cellGrid.Children.Add($bar)
+            $cell.Child = $cellGrid
+            $cell.Add_MouseLeftButtonUp({
+                param($s, $e)
+                $dk = [string]$s.Tag
+                if ($script:StatsSelectedDay -eq $dk) { $script:StatsSelectedDay = $null }
+                else { $script:StatsSelectedDay = $dk }
+                Update-SelectedStatsDay
+                $e.Handled = $true
+            })
+            [void]$actGrid.Children.Add($cell)
+
+            $dayCells[$k] = [pscustomobject]@{
+                SelBg     = $selBg
+                GemSeg    = $gemSeg
+                GptSeg    = $gptSeg
+                SingleBar = $singleBar
+                Meta      = [pscustomobject]@{
+                    Key = $k; Date = $day; Min = $min; GMin = $gMin; CMin = $cMin; Req = $req; Tok = $tok; GTok = $gTok; CTok = $cTok
+                    In = $inTok; Cache = $cacheTok; Out = $outTok; Think = $thinkTok; Cost = $dayCost
+                    Busy = $busy; Mixed = $showMixedVisual; NormalColor = $color; ActiveColor = $selBarColor; Accs = $dayAccs
+                }
+            }
         }
-        $firstLabel = $today.AddDays(-($days - 1)).ToString('d MMM')
-        Add-StatsXaml ((Get-SectionXaml 'Активность по дням') + @"
-<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="10,10,10,8">
-  <StackPanel>
-    <UniformGrid Rows="1" Columns="$days" Height="58">$cells</UniformGrid>
-    <Grid Margin="2,6,2,0">
-      <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76"/>
-      <TextBlock Text="сегодня" FontSize="11" Foreground="#6E6E76" HorizontalAlignment="Right"/>
-    </Grid>
-  </StackPanel>
-</Border>
-"@)
+
+        $script:StatsDayContext = [pscustomobject]@{
+            Cells        = $dayCells
+            DetailBox    = $daySection.FindName('DayDetailBox')
+            DetailDate   = $daySection.FindName('DayDetailDate')
+            DetailTokens = $daySection.FindName('DayDetailTokens')
+            DetailSub    = $daySection.FindName('DayDetailSub')
+            DetailAccs   = $daySection.FindName('DayDetailAccs')
+        }
+        Update-SelectedStatsDay
+        [void]$StatsBody.Children.Add($daySection)
     }
 
     # по аккаунтам (в режиме общей статистики)
     if ($isAllMode -and $data.PSObject.Properties['acc_rows']) {
         $accs = @{}
-        foreach ($ar in @($data.acc_rows | Where-Object { $_ -and $_.d -ge $fromStr })) {
+        foreach ($ar in @($data.acc_rows | Where-Object {
+            if (-not $_ -or $_.d -lt $fromStr) { return $false }
+            $isCdx = ([string]$_.a -like 'codex:*')
+            if ($isCdx) { return $incCodex } else { return $incGemini }
+        })) {
             if (-not $accs.ContainsKey($ar.a)) {
-                $accs[$ar.a] = [pscustomobject]@{ A = [string]$ar.a; N = 0.0; In = 0.0; Out = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0; Cost = 0.0 }
+                $accs[$ar.a] = [pscustomobject]@{ A = [string]$ar.a; IsCodex = ([string]$ar.a -like 'codex:*'); N = 0.0; In = 0.0; Out = 0.0; Cache = 0.0; Cw = 0.0; Gen = 0.0; Cost = 0.0 }
             }
             $x = $accs[$ar.a]
             $arCw = if ($ar.PSObject.Properties['cw']) { [double]$ar.cw } else { 0.0 }
@@ -2923,17 +4659,12 @@ function Render-Stats {
             foreach ($x in $accList) {
                 $tok = $x.In + $x.Cache + $x.Out
                 $frac = if ($maxAccTok) { [math]::Max($tok / $maxAccTok, 0.002) } else { 0.002 }
-                $aName = if ($x.A -eq '__main__') {
-                    $mt = Get-AccountTitle '__main__'
-                    if ($mt -eq 'Основной') { 'Основной' } else { "$mt · Основной" }
-                } elseif ($x.A -like 'codex:*') {
-                    $ce = $script:CodexRuntime | Where-Object { $_.Id -eq $x.A } | Select-Object -First 1
-                    if ($ce) { $ce.Title } else { $x.A.Substring(6) }
-                } else { $x.A }
+                $aName = Get-StatsAccountLabel $x.A
                 $aParts = @("$(Format-Num $x.N) $(Get-Plural ([int]$x.N) 'запрос' 'запроса' 'запросов')", "вход $(Format-Num $x.In)", "из кеша $(Format-Num $x.Cache)", "выход $(Format-Num $x.Out)")
                 if ($x.Gen -gt 0) { $aParts += "генерация $(Format-Secs $x.Gen)" }
                 $aLine = $aParts -join ' · '
                 $aRight = "$(Format-Num $tok) токенов · ~$(Format-Usd $x.Cost)"
+                $accBarColor = if ($x.IsCodex) { '#5FD3A5' } elseif ($isMixedMode) { '#8AA4FF' } else { '#5FD3A5' }
                 $accCards += @"
 <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
   <StackPanel>
@@ -2949,7 +4680,7 @@ function Render-Stats {
           <ColumnDefinition Width="$($frac.ToString('0.###', $inv))*"/>
           <ColumnDefinition Width="$((1.0 - $frac + 0.0001).ToString('0.####', $inv))*"/>
         </Grid.ColumnDefinitions>
-        <Border CornerRadius="2.5" Background="#5FD3A5"/>
+        <Border CornerRadius="2.5" Background="$accBarColor"/>
       </Grid>
     </Grid>
     <TextBlock Text="$(Esc $aLine)" FontSize="11.5" Foreground="#9A9AA2" TextWrapping="Wrap"/>
@@ -2982,6 +4713,9 @@ function Render-Stats {
             if ($m.Rate.Cw -gt 0) { $rateTip += " · запись кеша $(Format-Usd $m.Rate.Cw)" }
             if ($m.Rate.Approx) { $rateTip += ' (ориентировочный)' }
 
+            $barColor = if ($m.IsGpt -or $script:StatsProvider -eq 'codex') { '#5FD3A5' } else { '#8AA4FF' }
+            $subBarColor = if ($m.IsGpt -or $script:StatsProvider -eq 'codex') { '#45B88B' } else { '#6E8BFF' }
+
             $lvlList = @($m.Levels.Values | Sort-Object { $_.In + $_.Cache + $_.Out } -Descending)
             $titleText = if ($lvlList.Count -eq 1 -and $lvlList[0].RawLevel) { "$($m.Group) ($($lvlList[0].RawLevel))" } else { $m.Group }
             $subXaml = ''
@@ -3009,7 +4743,7 @@ function Render-Stats {
         <ColumnDefinition Width="$($lvBar.ToString('0.###', $inv))*"/>
         <ColumnDefinition Width="$((1.0 - $lvBar + 0.0001).ToString('0.####', $inv))*"/>
       </Grid.ColumnDefinitions>
-      <Border CornerRadius="1.75" Background="#6E8BFF"/>
+      <Border CornerRadius="1.75" Background="$subBarColor"/>
     </Grid>
   </Grid>
 </StackPanel>
@@ -3020,7 +4754,6 @@ function Render-Stats {
 
             $mRight = "$(Format-Num $tok) токенов · ~$(Format-Usd $m.Cost)"
             $line2Xaml = if ($parts.Count) { "<TextBlock Text=`"$(Esc ($parts -join ' · '))`" FontSize=`"11.5`" Foreground=`"#9A9AA2`" TextWrapping=`"Wrap`" Margin=`"0,2,0,0`"/>" } else { '' }
-            $barColor = if ($script:StatsProvider -eq 'codex') { '#5FD3A5' } else { '#8AA4FF' }
             $cards += @"
 <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8" ToolTip="$(Esc $rateTip)">
   <StackPanel>
@@ -3050,7 +4783,17 @@ function Render-Stats {
     }
 
     $at = if ($data.At) { ([datetime]$data.At).ToString('HH:mm') } else { '' }
-    Add-StatsXaml "<TextBlock Text=`"$(Esc "По локальной истории на этом компьютере: удалённые сессии и другие устройства не учитываются. Стоимость по API ориентировочная. Посчитано в $at.")`" FontSize=`"11`" Foreground=`"#64646C`" TextWrapping=`"Wrap`" Margin=`"2,6,0,6`"/>"
+    $footNote = "По локальной истории на этом компьютере: удалённые сессии и другие устройства не учитываются. Стоимость по API ориентировочная. Посчитано в $at."
+    if ($incCodex -and $data.PSObject.Properties['codex_sources'] -and $data.codex_sources) {
+        $cs = $data.codex_sources
+        $csParts = @()
+        if ($cs.rollout -gt 0) { $csParts += "$($cs.rollout) сессий Codex" }
+        if ($cs.sqlite -gt 0) { $csParts += "$($cs.sqlite) из БД Codex" }
+        if ($cs.estimated -gt 0) { $csParts += "$($cs.estimated) оценочно" }
+        if ($cs.catalog -gt 0) { $csParts += "$($cs.catalog) чатов каталога ChatGPT (активность)" }
+        if ($csParts.Count) { $footNote += "`nCodex: " + ($csParts -join ' · ') + '.' }
+    }
+    Add-StatsXaml "<TextBlock Text=`"$(Esc $footNote)`" FontSize=`"11`" Foreground=`"#64646C`" TextWrapping=`"Wrap`" Margin=`"2,6,0,6`"/>"
 }
 
 # --- диалоги ----------------------------------------------------------------------------
@@ -3102,6 +4845,18 @@ function Select-ExeDialog([string]$title, [string]$initialPath) {
     $dlg.Filter = 'Приложения (*.exe)|*.exe|Все файлы (*.*)|*.*'
     if ($initialPath -and (Test-Path $initialPath)) { $dlg.InitialDirectory = Split-Path $initialPath -Parent }
     if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { return $dlg.FileName }
+    return $null
+}
+
+function Select-ColorDialog([string]$currentHex) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $dlg = New-Object System.Windows.Forms.ColorDialog
+    $dlg.FullOpen = $true
+    $dlg.AnyColor = $true
+    try { $dlg.Color = [System.Drawing.ColorTranslator]::FromHtml($currentHex) } catch {}
+    if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        return ('#{0:X2}{1:X2}{2:X2}' -f $dlg.Color.R, $dlg.Color.G, $dlg.Color.B)
+    }
     return $null
 }
 
@@ -3264,23 +5019,86 @@ function Save-CodexAppSettings {
     else { Show-Toast 'Путь сброшен. Codex не найден автоматически.' -IsError }
 }
 
+function Apply-EnabledServices([switch]$NoSave) {
+    if (-not $script:EnabledServices -or -not @($script:EnabledServices).Count) {
+        $script:EnabledServices = @('gemini')
+    }
+    $gOn = Test-ServiceEnabled 'gemini'
+    $cOn = Test-ServiceEnabled 'codex'
+    $TabGemini.Visibility = if ($gOn) { 'Visible' } else { 'Collapsed' }
+    $TabCodex.Visibility = if ($cOn) { 'Visible' } else { 'Collapsed' }
+    $ProviderBar.Visibility = if ($gOn -and $cOn) { 'Visible' } else { 'Collapsed' }
+
+    if ($gOn -and $cOn) { $BtnStatsAll.ToolTip = 'Общая статистика по всем аккаунтам (Gemini + Codex)' }
+    elseif ($cOn) { $BtnStatsAll.ToolTip = 'Общая статистика по всем окружениям Codex' }
+    else { $BtnStatsAll.ToolTip = 'Общая статистика по всем аккаунтам Gemini' }
+
+    if (-not (Test-ServiceEnabled $script:Provider)) {
+        $fallback = if ($gOn) { 'gemini' } else { 'codex' }
+        Set-Provider $fallback -NoSave:$NoSave
+    } else {
+        $script:LastSig = ''
+        Render
+    }
+}
+
+function Update-AppSettingsState {
+    $g = [bool]$AppSvcGemini.IsChecked
+    $c = [bool]$AppSvcCodex.IsChecked
+    $any = ($g -or $c)
+    $AppSettingsHint.Visibility = if ($any) { 'Collapsed' } else { 'Visible' }
+    $AppSettingsSave.IsEnabled = $any
+    $AppCodexPathBtn.Visibility = if ($c) { 'Visible' } else { 'Collapsed' }
+}
+
+function Show-AppSettings {
+    $AppSvcGemini.IsChecked = (Test-ServiceEnabled 'gemini')
+    $AppSvcCodex.IsChecked = (Test-ServiceEnabled 'codex')
+    Update-AppSettingsState
+    $AppSettingsOverlay.Visibility = 'Visible'
+}
+
+function Save-AppSettings {
+    $next = @()
+    if ($AppSvcGemini.IsChecked) { $next += 'gemini' }
+    if ($AppSvcCodex.IsChecked) { $next += 'codex' }
+    if (-not $next.Count) { Update-AppSettingsState; return }
+
+    $prev = ($script:EnabledServices -join ',')
+    $script:EnabledServices = $next
+    $AppSettingsOverlay.Visibility = 'Collapsed'
+
+    if ($prev -ne ($next -join ',')) {
+        $script:StatsData.Remove('__all__')
+        if (Test-ServiceEnabled 'gemini') { $SvcGemini.IsChecked = $true } else { $SvcGemini.IsChecked = $false }
+        if (Test-ServiceEnabled 'codex') { $SvcCodex.IsChecked = $true } else { $SvcCodex.IsChecked = $false }
+        Apply-EnabledServices -NoSave
+        Save-Cache
+        if (Test-ServiceEnabled 'gemini') { Start-QuotaQuery }
+        if (Test-ServiceEnabled 'codex') { Load-CodexEnvs; Seed-CodexLocalLimits; Start-CodexQuotaQuery }
+    } else {
+        Apply-EnabledServices -NoSave
+    }
+}
+
 function Set-Provider([string]$prov, [switch]$NoSave) {
     if ($prov -ne 'gemini' -and $prov -ne 'codex') { $prov = 'gemini' }
+    if (-not (Test-ServiceEnabled $prov)) {
+        $prov = if (Test-ServiceEnabled 'gemini') { 'gemini' } else { 'codex' }
+    }
     $script:Provider = $prov
     if ($prov -eq 'codex') {
         $TabCodex.IsChecked = $true
         $BtnNewText.Text = 'Подключить / новый'
         $BtnDoctor.Visibility = 'Collapsed'
-        $BtnCodexPath.Visibility = 'Visible'
-        $BtnStatsAll.ToolTip = 'Общая статистика по всем окружениям Codex'
         $BtnFolder.ToolTip = 'Папка профилей Codex'
         Load-CodexEnvs
+        Seed-CodexLocalLimits
+        if (((Get-Date) - $script:CodexQuotaAt).TotalSeconds -gt 20) { Start-CodexQuotaQuery }
     } else {
         $TabGemini.IsChecked = $true
         $BtnNewText.Text = 'Новый аккаунт'
         $BtnDoctor.Visibility = 'Visible'
-        $BtnCodexPath.Visibility = 'Collapsed'
-        $BtnStatsAll.ToolTip = 'Общая статистика по всем аккаунтам'
         $BtnFolder.ToolTip = 'Папка профилей'
         Load-Profiles
     }
@@ -3356,19 +5174,27 @@ function Submit-Create {
 
 # --- окно -------------------------------------------------------------------------------
 $Window = [Windows.Markup.XamlReader]::Parse($WindowXaml.Replace('__TITLE__', $WindowTitle))
-foreach ($n in 'Header', 'Logo', 'Subtitle', 'ProviderSwitch', 'TabGemini', 'TabCodex', 'BtnMin', 'BtnClose', 'List',
-               'BtnNew', 'BtnNewText', 'BtnDoctor', 'BtnCodexPath', 'BtnFolder', 'BtnRefresh',
+foreach ($n in 'Header', 'Logo', 'Subtitle', 'ProviderBar', 'ProviderSwitch', 'TabGemini', 'TabCodex', 'BtnMin', 'BtnClose', 'List',
+               'MainProgressWrap', 'MainProgressPill', 'MainProgressTrans',
+               'BtnNew', 'BtnNewText', 'BtnDoctor', 'BtnFolder', 'BtnSettings', 'BtnRefresh',
+               'BtnRefreshRing', 'BtnRefreshIcon', 'BtnRefreshScale', 'BtnRefreshRot',
                'ResizeTop', 'ResizeBottom',
                'Toast', 'ToastText', 'CreateOverlay', 'NewName', 'NewDesc', 'ModeClean', 'ModeInherit', 'ModeClone',
                'ClonePanel', 'NewLaunch', 'NewError', 'NewCancel', 'NewOk',
                'DialogOverlay', 'DialogTitle', 'DialogText', 'DialogInput', 'DialogCancel', 'DialogOk',
-               'AccountOverlay', 'AccTitle', 'AccTagsPanel', 'AccQuickTags', 'AccBadgeInput', 'AccBadgeAdd',
-               'AccQuotasSection', 'QOptG5h', 'QOptGWeek', 'QOptO5h', 'QOptOWeek', 'AccCancel', 'AccSave',
+               'AccountOverlay', 'AccAvatarPreview', 'AccAvatarInitial', 'AccTitle', 'AccColorsPanel', 'AccTagsPanel',
+               'AccTagEditor', 'AccTagEditorTitle', 'AccTagMoveLeft', 'AccTagMoveRight', 'AccTagColorsPanel',
+               'AccQuickTags', 'AccBadgeInput', 'AccBadgeAdd',
+               'AccQuotasSection', 'AccQuotasGemini', 'AccQuotasCodex', 'QOptG5h', 'QOptGWeek', 'QOptO5h', 'QOptOWeek', 'QOptC5h', 'QOptCWeek', 'AccCancel', 'AccSave',
                'CodexOverlay', 'CodexModeConnect', 'CodexModeCreate', 'CodexConnectFields', 'CodexPathInput', 'CodexBrowseBtn',
                'CodexDetectBox', 'CodexDetectText', 'CodexUserDataInput', 'CodexUserDataBrowseBtn', 'CodexNameInput',
                'CodexDescInput', 'CodexLaunchCheck', 'CodexError', 'CodexCancel', 'CodexOk',
+               'AppSettingsOverlay', 'AppSvcGemini', 'AppSvcCodex', 'AppCodexPathBtn', 'AppSettingsHint', 'AppSettingsCancel', 'AppSettingsSave',
                'CodexAppOverlay', 'CodexAppDetectedText', 'CodexBinInput', 'CodexBinBrowse', 'CodexBinAuto', 'CodexAppCancel', 'CodexAppSave',
-               'BtnStatsAll', 'BtnStopAll', 'StatsOverlay', 'StatsHeader', 'StatsBack', 'StatsTitle', 'StatsSub', 'StatsRefresh', 'StatsBody',
+               'BtnStatsAll', 'BtnStopAll', 'StatsOverlay', 'StatsHeader', 'StatsBack', 'StatsTitle', 'StatsSub', 'StatsRefresh',
+               'StatsRefreshRing', 'StatsRefreshIcon', 'StatsRefreshScale', 'StatsRefreshRot',
+               'StatsProgressWrap', 'StatsProgressPill', 'StatsProgressTrans', 'StatsBody',
+               'StatsServicesRow', 'SvcGemini', 'SvcCodex',
                'PeriodToday', 'Period7', 'Period30', 'PeriodAll') {
     Set-Variable -Name $n -Value $Window.FindName($n) -Scope Script
 }
@@ -3490,7 +5316,13 @@ $List.Add_LostMouseCapture({ End-Drag $false })
 $BtnMin.Add_Click({ $Window.WindowState = 'Minimized' })
 $BtnClose.Add_Click({ $Window.Close() })
 $BtnNew.Add_Click({ if ($script:Provider -eq 'codex') { Show-CodexCreate } else { Show-Create } })
-$BtnRefresh.Add_Click({ $script:LastSig = ''; Start-StatusQuery; if ($script:Provider -eq 'gemini') { Start-QuotaQuery } })
+$BtnRefresh.Add_Click({
+    $script:LastSig = ''
+    Start-RefreshAnim 'main'
+    Start-StatusQuery
+    Start-QuotaQuery
+    Start-CodexQuotaQuery
+})
 $BtnFolder.Add_Click({
     if ($script:Provider -eq 'codex') {
         $dir = if (Test-Path $script:CodexProfilesDir) { $script:CodexProfilesDir } else { Join-Path $env:USERPROFILE '.codex' }
@@ -3503,8 +5335,8 @@ $BtnFolder.Add_Click({
 $BtnDoctor.Add_Click({
     if (Invoke-Pgrav 'doctor' '' @('doctor', '--fix')) { $BtnDoctor.IsEnabled = $false; Show-Toast 'Проверяем профили…' }
 })
-$BtnCodexPath.Add_Click({ Show-CodexAppSettings })
-$BtnStatsAll.Add_Click({ if ($script:Provider -eq 'codex') { Show-Stats 'codex:__all__' } else { Show-Stats '__all__' } })
+$BtnSettings.Add_Click({ Show-AppSettings })
+$BtnStatsAll.Add_Click({ Show-Stats '__all__' })
 $BtnStopAll.Add_Click({
     if ($script:Provider -eq 'codex') {
         $names = @($script:CodexRuntime | Where-Object { (Get-State $_.Id) -eq 'running' } | ForEach-Object { $_.Title })
@@ -3519,11 +5351,15 @@ $BtnStopAll.Add_Click({
     Show-Dialog -Title 'Закрыть все сессии?' -Text "Будут закрыты окна Antigravity: $($names -join ', '). Если есть несохранённые файлы, Antigravity спросит, сохранить ли их." -OkText 'Закрыть все' -Danger -Action @{ Kind = 'closeall' }
 })
 
-$StatsBack.Add_Click({ $StatsOverlay.Visibility = 'Collapsed' })
-$StatsRefresh.Add_Click({ if ($script:StatsKey) { Start-Stats $script:StatsKey } })
+$StatsBack.Add_Click({ Reset-RefreshAnim 'stats' -Immediate; $StatsOverlay.Visibility = 'Collapsed' })
+$StatsRefresh.Add_Click({ if ($script:StatsKey -and -not $script:StatsLoading) { Start-Stats $script:StatsKey } })
 $StatsHeader.Add_MouseLeftButtonDown({ try { $Window.DragMove() } catch {} })
 foreach ($chip in $PeriodToday, $Period7, $Period30, $PeriodAll) {
     $chip.Add_Checked({ param($s, $e) $script:StatsPeriod = [string]$s.Tag; if ($StatsOverlay.Visibility -eq 'Visible') { Render-Stats } })
+}
+foreach ($svc in $SvcGemini, $SvcCodex) {
+    $svc.Add_Checked({ if ($StatsOverlay.Visibility -eq 'Visible') { Update-StatsHeaderSub; Render-Stats } })
+    $svc.Add_Unchecked({ if ($StatsOverlay.Visibility -eq 'Visible') { Update-StatsHeaderSub; Render-Stats } })
 }
 
 $ModeClone.Add_Checked({ $ClonePanel.Visibility = 'Visible' })
@@ -3532,9 +5368,142 @@ $NewCancel.Add_Click({ $CreateOverlay.Visibility = 'Collapsed' })
 $NewOk.Add_Click({ Submit-Create })
 $DialogCancel.Add_Click({ $DialogOverlay.Visibility = 'Collapsed'; $script:DialogAction = $null })
 $DialogOk.Add_Click({ Confirm-Dialog })
-$AccCancel.Add_Click({ $AccountOverlay.Visibility = 'Collapsed'; $script:SettingsTarget = $null; $script:SettingsTags = @() })
+$AccCancel.Add_Click({
+    if ($script:TagDrag) { End-TagDrag $false }
+    $AccountOverlay.Visibility = 'Collapsed'
+    $script:SettingsTarget = $null
+    $script:SettingsTags = @()
+    $script:SettingsBadgeColors = @{}
+    $script:SettingsSelectedTag = ''
+    $script:SettingsColor = ''
+})
 $AccSave.Add_Click({ Save-AccountSettings })
 $AccBadgeAdd.Add_Click({ Add-DraftTag $AccBadgeInput.Text })
+$AccTagMoveLeft.Add_Click({ Move-DraftTag -1 })
+$AccTagMoveRight.Add_Click({ Move-DraftTag 1 })
+
+$AccTagsPanel.Add_PreviewMouseMove({
+    param($s, $e)
+    $d = $script:TagDrag
+    if (-not $d) { return }
+    if ($e.LeftButton -ne 'Pressed') { End-TagDrag $false; return }
+    $pos = $e.GetPosition($AccTagsPanel)
+    if (-not $d.Active) {
+        $dist = [math]::Sqrt([math]::Pow($pos.X - $d.StartPos.X, 2) + [math]::Pow($pos.Y - $d.StartPos.Y, 2))
+        if ($dist -lt 5) { return }
+        $children = @($AccTagsPanel.Children)
+        if ($children.Count -le 1) { return }
+        $startIdx = $children.IndexOf($d.Chip)
+        if ($startIdx -lt 0) { $script:TagDrag = $null; return }
+
+        $lefts = @(); $tops = @(); $widths = @(); $heights = @(); $midXs = @(); $midYs = @(); $slots = @()
+        foreach ($c in $children) {
+            $pt = $c.TransformToAncestor($AccTagsPanel).Transform([Windows.Point]::new(0, 0))
+            $w = $c.ActualWidth
+            $h = $c.ActualHeight
+            $lefts += $pt.X
+            $tops += $pt.Y
+            $widths += $w
+            $heights += $h
+            $midXs += ($pt.X + $w / 2.0)
+            $midYs += ($pt.Y + $h / 2.0)
+            $slots += ($w + $c.Margin.Left + $c.Margin.Right)
+            $c.RenderTransform = New-Object Windows.Media.TranslateTransform
+        }
+        $rowBuckets = @($tops | ForEach-Object { [math]::Round($_ / 6.0) } | Select-Object -Unique)
+        $d.Active = $true
+        $d.Children = $children
+        $d.StartIndex = $startIdx
+        $d.TargetIndex = $startIdx
+        $d.Lefts = $lefts
+        $d.Tops = $tops
+        $d.Widths = $widths
+        $d.Heights = $heights
+        $d.MidXs = $midXs
+        $d.MidYs = $midYs
+        $d.Slots = $slots
+        $d.SingleRow = ($rowBuckets.Count -le 1)
+        $d.MinDx = -$lefts[$startIdx]
+        $d.MaxDx = [math]::Max(0.0, ($AccTagsPanel.ActualWidth - $widths[$startIdx]) - $lefts[$startIdx])
+
+        [Windows.Controls.Panel]::SetZIndex($d.Chip, 100)
+        $d.Chip.Opacity = 0.92
+        $d.Chip.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#FFFFFF'))
+        $d.Chip.BorderThickness = New-Object Windows.Thickness(1.5)
+        $AccTagsPanel.Cursor = [Windows.Input.Cursors]::SizeAll
+        [void]$AccTagsPanel.CaptureMouse()
+    }
+
+    $dx = $pos.X - $d.StartPos.X
+    $dy = $pos.Y - $d.StartPos.Y
+    if ($d.SingleRow) {
+        $dx = [math]::Max($d.MinDx, [math]::Min($d.MaxDx, $dx))
+        $d.Chip.RenderTransform.X = $dx
+        $d.Chip.RenderTransform.Y = [math]::Max(-5.0, [math]::Min(5.0, $dy * 0.2))
+    } else {
+        $d.Chip.RenderTransform.X = $dx
+        $d.Chip.RenderTransform.Y = $dy
+    }
+
+    $startIdx = $d.StartIndex
+    $n = $d.Children.Count
+    $dragX = $d.MidXs[$startIdx] + $dx
+    $dragY = $d.MidYs[$startIdx] + $dy
+    $target = $startIdx
+    if ($d.SingleRow) {
+        for ($i = 0; $i -lt $n; $i++) {
+            if ($i -lt $startIdx -and $dragX -lt $d.MidXs[$i]) {
+                if ($i -lt $target) { $target = $i }
+            } elseif ($i -gt $startIdx -and $dragX -gt $d.MidXs[$i]) {
+                if ($i -gt $target) { $target = $i }
+            }
+        }
+    } else {
+        $bestScore = [double]::PositiveInfinity
+        for ($i = 0; $i -lt $n; $i++) {
+            $score = [math]::Abs($dragY - $d.MidYs[$i]) * 4.0 + [math]::Abs($dragX - $d.MidXs[$i])
+            if ($score -lt $bestScore) { $bestScore = $score; $target = $i }
+        }
+    }
+
+    if ($target -ne $d.TargetIndex) {
+        $d.TargetIndex = $target
+        if ($d.SingleRow) {
+            $slotW = $d.Slots[$startIdx]
+            $dur = [TimeSpan]::FromMilliseconds(100)
+            for ($i = 0; $i -lt $n; $i++) {
+                if ($i -eq $startIdx) { continue }
+                $shift = 0.0
+                if ($target -lt $startIdx -and $i -ge $target -and $i -lt $startIdx) { $shift = $slotW }
+                elseif ($target -gt $startIdx -and $i -gt $startIdx -and $i -le $target) { $shift = -$slotW }
+                $anim = New-Object Windows.Media.Animation.DoubleAnimation($shift, $dur)
+                $d.Children[$i].RenderTransform.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $anim)
+            }
+        } else {
+            for ($i = 0; $i -lt $n; $i++) {
+                if ($i -eq $startIdx) { continue }
+                $d.Children[$i].Opacity = if ($i -eq $target) { 0.45 } else { 1.0 }
+            }
+        }
+    }
+})
+$AccTagsPanel.Add_PreviewMouseLeftButtonUp({
+    param($s, $e)
+    $d = $script:TagDrag
+    if (-not $d) { return }
+    if ($d.Active) {
+        $e.Handled = $true
+        End-TagDrag $true
+    } else {
+        $clickedTag = [string]$d.Tag
+        $script:TagDrag = $null
+        if ($clickedTag -and ($script:SettingsTags -contains $clickedTag)) {
+            $script:SettingsSelectedTag = if ($script:SettingsSelectedTag -eq $clickedTag) { '' } else { $clickedTag }
+            Render-AccountTags
+        }
+    }
+})
+$AccTagsPanel.Add_LostMouseCapture({ End-TagDrag $false })
 
 $CodexModeConnect.Add_Checked({
     $CodexConnectFields.Visibility = 'Visible'
@@ -3568,19 +5537,30 @@ $CodexBinAuto.Add_Click({ $CodexBinInput.Text = '' })
 $CodexAppCancel.Add_Click({ $CodexAppOverlay.Visibility = 'Collapsed' })
 $CodexAppSave.Add_Click({ Save-CodexAppSettings })
 
+$AppSvcGemini.Add_Checked({ Update-AppSettingsState })
+$AppSvcGemini.Add_Unchecked({ Update-AppSettingsState })
+$AppSvcCodex.Add_Checked({ Update-AppSettingsState })
+$AppSvcCodex.Add_Unchecked({ Update-AppSettingsState })
+$AppCodexPathBtn.Add_Click({ Show-CodexAppSettings })
+$AppSettingsCancel.Add_Click({ $AppSettingsOverlay.Visibility = 'Collapsed' })
+$AppSettingsSave.Add_Click({ Save-AppSettings })
+
 $Window.Add_PreviewKeyDown({
     param($s, $e)
     if ($e.Key -eq 'Escape') {
         if ($script:Drag -and $script:Drag.Active) { End-Drag $false; $e.Handled = $true }
+        elseif ($script:TagDrag -and $script:TagDrag.Active) { End-TagDrag $false; $e.Handled = $true }
         elseif ($DialogOverlay.Visibility -eq 'Visible') { $DialogOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
         elseif ($CodexAppOverlay.Visibility -eq 'Visible') { $CodexAppOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
+        elseif ($AppSettingsOverlay.Visibility -eq 'Visible') { $AppSettingsOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
         elseif ($CodexOverlay.Visibility -eq 'Visible') { $CodexOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
-        elseif ($AccountOverlay.Visibility -eq 'Visible') { $AccountOverlay.Visibility = 'Collapsed'; $script:SettingsTarget = $null; $script:SettingsTags = @(); $e.Handled = $true }
+        elseif ($AccountOverlay.Visibility -eq 'Visible') { $AccountOverlay.Visibility = 'Collapsed'; $script:SettingsTarget = $null; $script:SettingsTags = @(); $script:SettingsBadgeColors = @{}; $script:SettingsSelectedTag = ''; $script:SettingsColor = ''; $e.Handled = $true }
         elseif ($CreateOverlay.Visibility -eq 'Visible') { $CreateOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
-        elseif ($StatsOverlay.Visibility -eq 'Visible') { $StatsOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
+        elseif ($StatsOverlay.Visibility -eq 'Visible') { Reset-RefreshAnim 'stats' -Immediate; $StatsOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
     } elseif ($e.Key -eq 'Return') {
         if ($DialogOverlay.Visibility -eq 'Visible') { Confirm-Dialog; $e.Handled = $true }
         elseif ($CodexAppOverlay.Visibility -eq 'Visible') { Save-CodexAppSettings; $e.Handled = $true }
+        elseif ($AppSettingsOverlay.Visibility -eq 'Visible' -and $AppSettingsSave.IsEnabled) { Save-AppSettings; $e.Handled = $true }
         elseif ($CodexOverlay.Visibility -eq 'Visible') { Submit-CodexCreate; $e.Handled = $true }
         elseif ($AccountOverlay.Visibility -eq 'Visible') {
             if ($AccBadgeInput.IsKeyboardFocused -and $AccBadgeInput.Text.Trim()) { Add-DraftTag $AccBadgeInput.Text }
@@ -3589,20 +5569,22 @@ $Window.Add_PreviewKeyDown({
         }
         elseif ($CreateOverlay.Visibility -eq 'Visible' -and $NewOk.IsEnabled) { Submit-Create; $e.Handled = $true }
     } elseif ($e.Key -eq 'N' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        if ($DialogOverlay.Visibility -ne 'Visible' -and $AccountOverlay.Visibility -ne 'Visible' -and $CodexAppOverlay.Visibility -ne 'Visible') {
+        if ($DialogOverlay.Visibility -ne 'Visible' -and $AccountOverlay.Visibility -ne 'Visible' -and $CodexAppOverlay.Visibility -ne 'Visible' -and $AppSettingsOverlay.Visibility -ne 'Visible') {
             if ($script:Provider -eq 'codex') { Show-CodexCreate } else { Show-Create }
             $e.Handled = $true
         }
     } elseif ($e.Key -eq 'D1' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        Set-Provider 'gemini'; $e.Handled = $true
+        if (Test-ServiceEnabled 'gemini') { Set-Provider 'gemini'; $e.Handled = $true }
     } elseif ($e.Key -eq 'D2' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        Set-Provider 'codex'; $e.Handled = $true
+        if (Test-ServiceEnabled 'codex') { Set-Provider 'codex'; $e.Handled = $true }
     }
 })
 
 $Window.Add_Activated({
+    if ($Snapshot) { return }
     Start-StatusQuery
     if (((Get-Date) - $script:QuotaAt).TotalSeconds -gt 20) { Start-QuotaQuery }
+    if (((Get-Date) - $script:CodexQuotaAt).TotalSeconds -gt 45) { Start-CodexQuotaQuery }
 })
 
 $Timer = New-Object Windows.Threading.DispatcherTimer
@@ -3626,14 +5608,23 @@ $Timer.Add_Tick({
         $script:QuotaPS = $null; $script:QuotaAsync = $null
         Apply-Quota $res
     }
+    if ($script:CodexQuotaAsync -and $script:CodexQuotaAsync.IsCompleted) {
+        $res = @()
+        try { $res = $script:CodexQuotaPS.EndInvoke($script:CodexQuotaAsync) } catch {}
+        $script:CodexQuotaPS.Dispose()
+        $script:CodexQuotaPS = $null; $script:CodexQuotaAsync = $null
+        Apply-CodexQuota $res
+    }
     $script:Tick++
     $every = if ($script:Pending.Count -gt 0) { 4 } else { 15 }
     if ($script:Tick % $every -eq 0) { Start-StatusQuery }
     # лимиты: раз в минуту для запущенных аккаунтов; пока сервер только стартует, повторяем каждые 8 с
     if ($script:Tick % 10 -eq 0 -and ((Get-Date) - $script:QuotaAt).TotalSeconds -gt 8 -and (Test-QuotaStale)) { Start-QuotaQuery }
+    if ($script:Tick % 30 -eq 0 -and ((Get-Date) - $script:CodexQuotaAt).TotalSeconds -gt 20 -and (Test-CodexQuotaStale)) { Start-CodexQuotaQuery }
     # раз в минуту перерисовываем «осталось N мин»
     if ($script:Tick % 200 -eq 0) { Render }
     if ($script:ToastUntil -and (Get-Date) -gt $script:ToastUntil) { $Toast.Visibility = 'Collapsed'; $script:ToastUntil = $null }
+    Update-RefreshAnimations
 })
 
 $Window.Add_Closed({
@@ -3648,32 +5639,185 @@ if (-not $Snapshot -and $script:SavedHeight -ge $Window.MinHeight) {
     $maxH = [System.Windows.SystemParameters]::WorkArea.Height
     $Window.Height = [math]::Min($maxH, $script:SavedHeight)
 }
+Apply-EnabledServices -NoSave
 Set-Provider $script:Provider -NoSave
 Apply-Status (& $StatusScript)
+Seed-CodexLocalLimits
+Render
 
 if ($Snapshot) {
     # режим проверки: отрисовать окно в PNG и выйти
-    Start-QuotaQuery
-    if ($script:QuotaAsync) {
-        while (-not $script:QuotaAsync.IsCompleted) { Start-Sleep -Milliseconds 100 }
-        Apply-Quota ($script:QuotaPS.EndInvoke($script:QuotaAsync))
-        $script:QuotaPS.Dispose(); $script:QuotaPS = $null; $script:QuotaAsync = $null
+    if ($SnapshotView -notlike 'demo-*') {
+        Start-QuotaQuery
+        Start-CodexQuotaQuery
+        if ($script:QuotaAsync) {
+            while (-not $script:QuotaAsync.IsCompleted) { Start-Sleep -Milliseconds 100 }
+            Apply-Quota ($script:QuotaPS.EndInvoke($script:QuotaAsync))
+            $script:QuotaPS.Dispose(); $script:QuotaPS = $null; $script:QuotaAsync = $null
+        }
+        if ($script:CodexQuotaAsync) {
+            while (-not $script:CodexQuotaAsync.IsCompleted) { Start-Sleep -Milliseconds 100 }
+            Apply-CodexQuota ($script:CodexQuotaPS.EndInvoke($script:CodexQuotaAsync))
+            $script:CodexQuotaPS.Dispose(); $script:CodexQuotaPS = $null; $script:CodexQuotaAsync = $null
+        }
+    }
+    if ($SnapshotView -like 'demo-*') {
+        $nowUtc = (Get-Date).ToUniversalTime()
+        $script:EnabledServices = @('gemini', 'codex')
+        $script:Profiles = @(
+            [pscustomobject]@{ Name = 'work';  Desc = 'Работа'; Email = 'work.account@example.com';  Dir = 'C:\demo\work';  Needle = 'work';  HasToken = $true }
+            [pscustomobject]@{ Name = 'study'; Desc = '';       Email = 'study.account@example.com'; Dir = 'C:\demo\study'; Needle = 'study'; HasToken = $true }
+        )
+        $script:Order = @('__main__', 'work', 'study')
+        $script:Running = @{}
+        $script:MainPids = @(1001)
+        $script:LsByKey = @{ '__main__' = @{ Pid = 1001; Csrf = '' } }
+        $script:CodexRuntime = @(
+            [pscustomobject]@{ Id = 'codex:__main__'; Name = '__main__'; Title = 'Alex'; Desc = '';        Email = 'dev.account@example.com';  Plan = 'Plus'; CodexHome = 'C:\demo\codex-main'; UserDataDir = ''; Linked = $false; IsMain = $true;  HasAuth = $true; Missing = $false; Needle = '' }
+            [pscustomobject]@{ Id = 'codex:work';     Name = 'work';     Title = 'work'; Desc = 'Команда'; Email = 'team.account@example.com'; Plan = 'Pro';  CodexHome = 'C:\demo\codex-work'; UserDataDir = ''; Linked = $true;  IsMain = $false; HasAuth = $true; Missing = $false; Needle = 'codex-work' }
+        )
+        $script:CodexOrder = @('codex:__main__', 'codex:work')
+        $script:CodexMainPids = @(2001)
+        $script:CodexRunning = @{}
+        $script:CodexQuotaLive = @{ 'codex:__main__' = $true; 'codex:work' = $true }
+        $script:Colors = @{ '__main__' = '#8AA4FF'; 'work' = '#F2C94C'; 'study' = '#E57FD0'; 'codex:__main__' = '#5FD3A5'; 'codex:work' = '#6FC3F7' }
+        $script:Badges = @{
+            '__main__'       = [object[]]@('Personal')
+            'work'           = [object[]]@('Work', 'Team')
+            'study'          = [object[]]@('Lab')
+            'codex:__main__' = [object[]]@('Personal')
+            'codex:work'     = [object[]]@('Work')
+        }
+        $script:BadgeColors = @{ 'Personal' = '#5FD3A5'; 'Work' = '#F2C94C'; 'Team' = '#6FC3F7'; 'Lab' = '#E57FD0' }
+        $script:QuotaPrefs = @{
+            '__main__'       = [object[]]@('gemini-5h', 'gemini-weekly')
+            'work'           = [object[]]@('gemini-5h', '3p-5h')
+            'study'          = [object[]]@('gemini-5h', 'gemini-weekly')
+            'codex:__main__' = [object[]]@('codex-5h', 'codex-weekly')
+            'codex:work'     = [object[]]@('codex-5h', 'codex-weekly')
+        }
+        $script:Info = @{
+            '__main__' = [pscustomobject]@{
+                Email = 'main.account@example.com'; Name = 'Alex'; Plan = 'Pro'; At = $nowUtc.ToString('o')
+                Groups = @(
+                    [pscustomobject]@{ Id = 'gemini-5h';     Label = 'Google · 5 ч';     Families = 'Gemini'; Fraction = 0.86; Reset = $nowUtc.AddHours(3).AddMinutes(42).ToString('o') }
+                    [pscustomobject]@{ Id = 'gemini-weekly'; Label = 'Google · нед.';    Families = 'Gemini'; Fraction = 0.64; Reset = $nowUtc.AddDays(3).AddHours(11).ToString('o') }
+                    [pscustomobject]@{ Id = '3p-5h';         Label = 'Не-Google · 5 ч';  Families = 'Claude'; Fraction = 0.92; Reset = $nowUtc.AddHours(4).AddMinutes(10).ToString('o') }
+                )
+            }
+            'work' = [pscustomobject]@{
+                Email = 'work.account@example.com'; Name = 'work'; Plan = 'Pro'; At = $nowUtc.ToString('o')
+                Groups = @(
+                    [pscustomobject]@{ Id = 'gemini-5h';     Label = 'Google · 5 ч';     Families = 'Gemini'; Fraction = 0.42; Reset = $nowUtc.AddHours(1).AddMinutes(55).ToString('o') }
+                    [pscustomobject]@{ Id = '3p-5h';         Label = 'Не-Google · 5 ч';  Families = 'Claude'; Fraction = 0.78; Reset = $nowUtc.AddHours(2).AddMinutes(20).ToString('o') }
+                )
+            }
+            'study' = [pscustomobject]@{
+                Email = 'study.account@example.com'; Name = 'study'; Plan = ''; At = $nowUtc.ToString('o')
+                Groups = @(
+                    [pscustomobject]@{ Id = 'gemini-5h';     Label = 'Google · 5 ч';     Families = 'Gemini'; Fraction = 1.00; Reset = '' }
+                    [pscustomobject]@{ Id = 'gemini-weekly'; Label = 'Google · нед.';    Families = 'Gemini'; Fraction = 0.91; Reset = $nowUtc.AddDays(5).AddHours(6).ToString('o') }
+                )
+            }
+            'codex:__main__' = [pscustomobject]@{
+                Email = 'dev.account@example.com'; Name = 'Основной'; Plan = 'Plus'; At = $nowUtc.ToString('o')
+                Groups = @(
+                    [pscustomobject]@{ Id = 'codex-5h';     Label = 'Codex · 5 ч';  Families = 'Codex (GPT)'; Fraction = 0.74; Reset = $nowUtc.AddHours(2).AddMinutes(18).ToString('o') }
+                    [pscustomobject]@{ Id = 'codex-weekly'; Label = 'Codex · нед.'; Families = 'Codex (GPT)'; Fraction = 0.58; Reset = $nowUtc.AddDays(4).AddHours(7).ToString('o') }
+                )
+            }
+            'codex:work' = [pscustomobject]@{
+                Email = 'team.account@example.com'; Name = 'work'; Plan = 'Pro'; At = $nowUtc.ToString('o')
+                Groups = @(
+                    [pscustomobject]@{ Id = 'codex-5h';     Label = 'Codex · 5 ч';  Families = 'Codex (GPT)'; Fraction = 0.92; Reset = $nowUtc.AddHours(4).AddMinutes(5).ToString('o') }
+                    [pscustomobject]@{ Id = 'codex-weekly'; Label = 'Codex · нед.'; Families = 'Codex (GPT)'; Fraction = 0.81; Reset = $nowUtc.AddDays(5).AddHours(14).ToString('o') }
+                )
+            }
+        }
+        Apply-EnabledServices -NoSave
     }
     switch ($SnapshotView) {
+        'demo-main' {
+            $script:Provider = 'gemini'; $TabGemini.IsChecked = $true; $BtnDoctor.Visibility = 'Visible'; $BtnNewText.Text = 'Новый аккаунт'
+            $script:LastSig = ''; Render
+            $Window.Height = 620
+        }
+        'demo-codex' {
+            $script:Provider = 'codex'; $TabCodex.IsChecked = $true; $BtnDoctor.Visibility = 'Collapsed'; $BtnNewText.Text = 'Подключить / новый'
+            $script:LastSig = ''; Render
+            $Window.Height = 520
+        }
+        'demo-settings' {
+            $script:Provider = 'gemini'; $TabGemini.IsChecked = $true; $script:LastSig = ''; Render
+            Show-AccountSettings 'work' 'Work'
+            $Window.Height = 710
+        }
+        'demo-hub-settings' {
+            $script:Provider = 'gemini'; $TabGemini.IsChecked = $true; $script:LastSig = ''; Render
+            Show-AppSettings
+            $Window.Height = 580
+        }
+        'demo-stats' {
+            $today = (Get-Date).Date
+            $demoRows = @()
+            $demoAccRows = @()
+            $demoAct = @()
+            $demoConvs = @(); $demoConvsG = @(); $demoConvsC = @()
+            $gSeries = @(18, 0, 26, 42, 12, 55, 31, 0, 48, 64, 38, 22, 71, 53, 29, 60, 44, 82, 37, 68, 49)
+            $cSeries = @(0, 14, 19, 11, 28, 16, 0, 34, 25, 41, 18, 30, 27, 46, 33, 22, 51, 36, 44, 29, 38)
+            for ($i = 0; $i -lt 21; $i++) {
+                $ds = $today.AddDays($i - 20).ToString('yyyy-MM-dd')
+                $gv = $gSeries[$i]; $cv = $cSeries[$i]
+                if ($gv -gt 0) {
+                    $inG = [int64]($gv * 420000); $caG = [int64]($gv * 2850000); $ouG = [int64]($gv * 52000); $thG = [int64]($gv * 26000)
+                    $demoRows += [pscustomobject]@{ d = $ds; p = 'gemini'; m = 'gemini-3.8-pro-high'; name = 'Gemini 3.8 Pro (High)'; n = ($gv * 2); in = $inG; out = $ouG; think = $thG; cache = $caG; cw = 0; gen = ($gv * 95); ttft = ($gv * 11); cr = ($gv * 2) }
+                    $demoAccRows += [pscustomobject]@{ d = $ds; p = 'gemini'; a = '__main__'; n = $gv; in = [int64]($inG * 0.65); out = [int64]($ouG * 0.65); cache = [int64]($caG * 0.65); cw = 0; gen = ($gv * 60) }
+                    $demoAccRows += [pscustomobject]@{ d = $ds; p = 'gemini'; a = 'work';     n = $gv; in = [int64]($inG * 0.35); out = [int64]($ouG * 0.35); cache = [int64]($caG * 0.35); cw = 0; gen = ($gv * 35) }
+                    if ($i % 2 -eq 0) {
+                        $demoRows += [pscustomobject]@{ d = $ds; p = 'gemini'; m = 'claude-sonnet-4-6'; name = 'Claude Sonnet 4.6 (Thinking)'; n = [int]([math]::Max(4, $gv / 2)); in = [int64]($gv * 110000); out = [int64]($gv * 24000); think = [int64]($gv * 12000); cache = [int64]($gv * 620000); cw = 0; gen = ($gv * 28); ttft = ($gv * 4); cr = [int]([math]::Max(4, $gv / 2)) }
+                    }
+                    $demoConvs += , @($ds); $demoConvsG += , @($ds)
+                }
+                if ($cv -gt 0) {
+                    $inC = [int64]($cv * 310000); $caC = [int64]($cv * 2100000); $ouC = [int64]($cv * 46000); $thC = [int64]($cv * 18000)
+                    $demoRows += [pscustomobject]@{ d = $ds; p = 'codex'; m = 'gpt-5.3-codex'; name = 'GPT-5.3 Codex'; n = [int]($cv * 1.5); in = $inC; out = $ouC; think = $thC; cache = $caC; cw = 0; gen = ($cv * 70); ttft = 0; cr = 0 }
+                    $demoAccRows += [pscustomobject]@{ d = $ds; p = 'codex'; a = 'codex:__main__'; n = $cv; in = [int64]($inC * 0.6); out = [int64]($ouC * 0.6); cache = [int64]($caC * 0.6); cw = 0; gen = ($cv * 42) }
+                    $demoAccRows += [pscustomobject]@{ d = $ds; p = 'codex'; a = 'codex:work';     n = [int]($cv * 0.5); in = [int64]($inC * 0.4); out = [int64]($ouC * 0.4); cache = [int64]($caC * 0.4); cw = 0; gen = ($cv * 28) }
+                    $demoConvs += , @($ds); $demoConvsC += , @($ds)
+                }
+                $demoAct += [pscustomobject]@{ d = $ds; min = ($gv * 1.4 + $cv * 1.1); g_min = ($gv * 1.4); c_min = ($cv * 1.1); steps = ($gv + $cv); g_steps = $gv; c_steps = $cv }
+            }
+            $script:StatsData['__all__'] = [pscustomobject]@{
+                conversations = $demoConvs.Count
+                rows          = $demoRows
+                acc_rows      = $demoAccRows
+                activity      = $demoAct
+                convs         = $demoConvs
+                convs_g       = $demoConvsG
+                convs_c       = $demoConvsC
+                At            = (Get-Date)
+            }
+            $SvcGemini.IsChecked = $true; $SvcCodex.IsChecked = $true
+            Show-Stats '__all__'
+            $Window.Height = 995
+        }
         'codex' { Set-Provider 'codex' -NoSave }
         'codex-create' { Set-Provider 'codex' -NoSave; Show-CodexCreate }
         'create' { Show-Create; $ModeClone.IsChecked = $true; $NewName.Text = 'work'; $NewError.Text = 'Пример ошибки'; $NewError.Visibility = 'Visible' }
         'delete' { $script:MenuTarget = 'second'; Invoke-MenuAction 'delete' }
         'settings' { Show-AccountSettings '__main__' }
+        'app-settings' { Show-AppSettings }
+        'settings-codex' { Set-Provider 'codex' -NoSave; Show-AccountSettings 'codex:__main__' }
         'toast'  { Show-Toast 'Профиль «work» создан. Войдите в Google в открывшемся окне.' }
         'closeall' { $script:MainPids = @(1); Render; $BtnStopAll.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
         { $_ -like 'stats*' } {
-            # stats, stats-all, stats-7, stats-7-__all__, stats-all-second, ...
+            # stats, stats-all, stats-codex, stats-7, stats-7-__all__, stats-all-second, ...
             $parts = $_ -split '-'
-            $key = if ($_ -eq 'stats-all') { '__all__' } elseif ($parts.Count -gt 2) { $parts[2] } else { '__main__' }
-            $period = if ($_ -ne 'stats-all' -and $parts.Count -gt 1 -and $parts[1]) { $parts[1] } else { '' }
+            $key = if ($_ -eq 'stats-all') { '__all__' } elseif ($_ -eq 'stats-codex') { 'codex:__main__' } elseif ($parts.Count -gt 2) { $parts[2] } else { '__main__' }
+            $period = if ($_ -notin 'stats-all', 'stats-codex' -and $parts.Count -gt 1 -and $parts[1]) { $parts[1] } else { '' }
             $targets = @(Get-StatsTargets $key)
-            $raw = if ($targets.Count) { (& $script:Python -I $script:StatsPy @targets) -join '' } else { '{"conversations":0,"rows":[],"acc_rows":[],"activity":[],"convs":[]}' }
+            $flagArgs = @(if ($key -eq '__all__') { '--mixed' } elseif ($key -like 'codex:*') { '--codex' })
+            $raw = if ($targets.Count) { (& $script:Python -I $script:StatsPy @flagArgs @targets) -join '' } else { '{"conversations":0,"rows":[],"acc_rows":[],"activity":[],"convs":[]}' }
             $d = $raw | ConvertFrom-Json; $d | Add-Member -NotePropertyName At -NotePropertyValue (Get-Date)
             $script:StatsData[$key] = $d
             if ($period) { $script:StatsPeriod = $period; ($PeriodToday, $Period7, $Period30, $PeriodAll | Where-Object { $_.Tag -eq $period }).IsChecked = $true }
@@ -3694,7 +5838,8 @@ if ($Snapshot) {
     })
 } else {
     Start-QuotaQuery
+    Start-CodexQuotaQuery
+    $Timer.Start()
 }
 
-$Timer.Start()
 [void]$Window.ShowDialog()
