@@ -1,16 +1,24 @@
 ﻿#requires -version 5.1
 # MultiGravity: лаунчер нескольких аккаунтов Antigravity поверх pgrav (ParaGravity).
 # Статусы читаются напрямую (папки профилей + процессы), pgrav вызывается только для действий.
-param([string]$Snapshot, [string]$SnapshotView)
+param([string]$Snapshot, [string]$SnapshotView, [switch]$Restart)
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing, Microsoft.VisualBasic
 
 $WindowTitle = 'MultiGravity'
+$script:AppVersion = '1.1.0'
+$script:UpdateRepo = 'Tixoni/MultiGravity'
 
 # --- один экземпляр ---------------------------------------------------------
 if (-not $Snapshot) {
     $created = $false
-    $script:Mutex = New-Object System.Threading.Mutex($true, 'Local\MultiGravity', [ref]$created)
+    $tries = if ($Restart) { 35 } else { 1 }
+    for ($t = 0; $t -lt $tries; $t++) {
+        $m = New-Object System.Threading.Mutex($true, 'Local\MultiGravity', [ref]$created)
+        if ($created) { $script:Mutex = $m; break }
+        try { $m.Dispose() } catch {}
+        if ($t + 1 -lt $tries) { Start-Sleep -Milliseconds 150 }
+    }
     if (-not $created) {
         try { [Microsoft.VisualBasic.Interaction]::AppActivate($WindowTitle) } catch {}
         return
@@ -112,6 +120,18 @@ $script:CodexRuntime = @()     # актуальный список окруже�
 $script:StatsProvider = 'gemini'
 $script:ProfilesLoaded = $false
 $script:CodexLoaded    = $false
+$script:AutoCheckUpdates = $true
+$script:UpdateCheckAt    = [datetime]::MinValue
+$script:UpdatePS         = $null
+$script:UpdateAsync      = $null
+$script:UpdateManual     = $false
+$script:UpdateInfo       = $null   # { Tag; Version; Name; Body; HtmlUrl; ZipUrl; PublishedAt }
+$script:UpdateDismissed  = ''
+$script:UpdateStatusText = ''
+$script:UpdateStatusTone = 'muted' # muted | ok | accent | err
+$script:UpdateApplyPS    = $null
+$script:UpdateApplyAsync = $null
+$script:UpdateApplying   = $false
 
 $Palette = @('#8AA4FF', '#F59E6B', '#5FD3A5', '#E57FD0', '#F2C94C', '#6FC3F7', '#B48CFF', '#FF8A8A')
 
@@ -441,19 +461,39 @@ $WindowXaml = @'
           </StackPanel>
         </Grid>
 
-        <!-- Панель переключения сервисов -->
-        <Border x:Name="ProviderBar" Grid.Row="1" Margin="14,0,14,8">
-          <Border x:Name="ProviderSwitch" CornerRadius="10" Background="#18181D" BorderBrush="#26262E" BorderThickness="1" Padding="3" HorizontalAlignment="Left">
-            <WrapPanel Orientation="Horizontal">
-              <RadioButton x:Name="TabGemini" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Gemini" IsChecked="True" Margin="0,0,2,0" ToolTip="Аккаунты Antigravity / Gemini (Ctrl+1)">
-                <RadioButton.Tag><SolidColorBrush Color="#8AA4FF"/></RadioButton.Tag>
-              </RadioButton>
-              <RadioButton x:Name="TabCodex" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Codex" ToolTip="Окружения Codex Desktop (Ctrl+2)">
-                <RadioButton.Tag><SolidColorBrush Color="#5FD3A5"/></RadioButton.Tag>
-              </RadioButton>
-            </WrapPanel>
+        <!-- Панель переключения сервисов и баннер обновлений -->
+        <StackPanel Grid.Row="1">
+          <Border x:Name="ProviderBar" Margin="14,0,14,8">
+            <Border x:Name="ProviderSwitch" CornerRadius="10" Background="#18181D" BorderBrush="#26262E" BorderThickness="1" Padding="3" HorizontalAlignment="Left">
+              <WrapPanel Orientation="Horizontal">
+                <RadioButton x:Name="TabGemini" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Gemini" IsChecked="True" Margin="0,0,2,0" ToolTip="Аккаунты Antigravity / Gemini (Ctrl+1)">
+                  <RadioButton.Tag><SolidColorBrush Color="#8AA4FF"/></RadioButton.Tag>
+                </RadioButton>
+                <RadioButton x:Name="TabCodex" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Codex" ToolTip="Окружения Codex Desktop (Ctrl+2)">
+                  <RadioButton.Tag><SolidColorBrush Color="#5FD3A5"/></RadioButton.Tag>
+                </RadioButton>
+              </WrapPanel>
+            </Border>
           </Border>
-        </Border>
+          <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="14,0,14,8" CornerRadius="10"
+                  Background="#192136" BorderBrush="#334575" BorderThickness="1" Padding="10,7">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#8AA4FF" VerticalAlignment="Center" Margin="0,0,9,0"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                <TextBlock x:Name="UpdateBannerTitle" Text="Доступно обновление" FontSize="12.5" FontWeight="SemiBold" Foreground="#EFF2FF" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="UpdateBannerSub" Text="" FontSize="11" Foreground="#9AA7CC" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <Button x:Name="UpdateBannerBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="Обновить" Padding="10,4" FontSize="12" VerticalAlignment="Center"/>
+              <Button x:Name="UpdateBannerClose" Grid.Column="3" Style="{StaticResource IconBtn}" Width="24" Height="24" FontSize="10" Content="&#xE8BB;" Margin="4,0,0,0" ToolTip="Скрыть до следующего запуска"/>
+            </Grid>
+          </Border>
+        </StackPanel>
 
         <!-- Полоса прогресса обновления (главный экран) -->
         <Border x:Name="MainProgressWrap" Grid.Row="2" Height="2" Margin="16,0,16,0" VerticalAlignment="Top"
@@ -489,7 +529,12 @@ $WindowXaml = @'
               <Button x:Name="BtnStopAll" Style="{StaticResource IconBtn}" Content="&#xE7E8;" ToolTip="Закрыть все сессии"/>
               <Button x:Name="BtnDoctor" Style="{StaticResource IconBtn}" Content="&#xE90F;" ToolTip="Проверить и починить профили (pgrav doctor --fix)"/>
               <Button x:Name="BtnFolder" Style="{StaticResource IconBtn}" Content="&#xE8B7;" ToolTip="Папка профилей"/>
-              <Button x:Name="BtnSettings" Style="{StaticResource IconBtn}" Content="&#xE713;" ToolTip="Настройки"/>
+              <Button x:Name="BtnSettings" Style="{StaticResource IconBtn}" ToolTip="Настройки">
+                <Grid Width="32" Height="32">
+                  <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="BtnSettingsDot" Width="6" Height="6" Fill="#8AA4FF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0" Visibility="Collapsed"/>
+                </Grid>
+              </Button>
               <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" ToolTip="Обновить">
                 <Grid Width="32" Height="32">
                   <Border x:Name="BtnRefreshRing" CornerRadius="8" Background="#1E2744" BorderBrush="#8AA4FF" BorderThickness="1" Opacity="0"/>
@@ -769,7 +814,13 @@ $WindowXaml = @'
         <!-- Настройки хаба -->
         <Border x:Name="AppSettingsOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
           <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
               <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto"/>
@@ -780,59 +831,138 @@ $WindowXaml = @'
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <TextBlock Text="Настройки" FontSize="16" FontWeight="SemiBold"/>
-                  <TextBlock Text="Параметры хаба" FontSize="11.5" Foreground="#8E8E96" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="AppSettingsVerText" Text="Параметры хаба" FontSize="11.5" Foreground="#8E8E96" Margin="0,1,0,0"/>
                 </StackPanel>
               </Grid>
 
-              <TextBlock Text="Отслеживаемые сервисы" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
-
-              <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                  </Grid.ColumnDefinitions>
-                  <Ellipse Width="8" Height="8" Fill="#8AA4FF" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <TextBlock Text="Gemini" FontSize="13.5" FontWeight="SemiBold"/>
-                    <TextBlock Text="Аккаунты и профили Antigravity" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
-                  </StackPanel>
-                  <CheckBox x:Name="AppSvcGemini" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
-                </Grid>
-              </Border>
-
-              <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,6">
+              <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Ellipse Width="8" Height="8" Fill="#5FD3A5" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
-                      <TextBlock Text="Codex" FontSize="13.5" FontWeight="SemiBold"/>
-                      <TextBlock Text="Окружения Codex Desktop (GPT)" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                  <TextBlock Text="Отслеживаемые сервисы" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+
+                  <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <Ellipse Width="8" Height="8" Fill="#8AA4FF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="Gemini" FontSize="13.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="Аккаунты и профили Antigravity" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                      </StackPanel>
+                      <CheckBox x:Name="AppSvcGemini" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+
+                  <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,6">
+                    <StackPanel>
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Width="8" Height="8" Fill="#5FD3A5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                          <TextBlock Text="Codex" FontSize="13.5" FontWeight="SemiBold"/>
+                          <TextBlock Text="Окружения Codex Desktop (GPT)" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                        </StackPanel>
+                        <CheckBox x:Name="AppSvcCodex" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
+                      </Grid>
+                      <Button x:Name="AppCodexPathBtn" Style="{StaticResource GhostBtn}" HorizontalAlignment="Left" Padding="4,4,8,2" Margin="14,6,0,0" ToolTip="Указать путь к Codex.exe вручную">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#8E8E96" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                          <TextBlock Text="Путь к приложению Codex…" FontSize="11.5" Foreground="#8E8E96" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
                     </StackPanel>
-                    <CheckBox x:Name="AppSvcCodex" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
-                  </Grid>
-                  <Button x:Name="AppCodexPathBtn" Style="{StaticResource GhostBtn}" HorizontalAlignment="Left" Padding="4,4,8,2" Margin="14,6,0,0" ToolTip="Указать путь к Codex.exe вручную">
-                    <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#8E8E96" VerticalAlignment="Center" Margin="0,1,6,0"/>
-                      <TextBlock Text="Путь к приложению Codex…" FontSize="11.5" Foreground="#8E8E96" VerticalAlignment="Center"/>
+                  </Border>
+
+                  <TextBlock x:Name="AppSettingsHint" Text="Должен быть включён хотя бы один сервис." FontSize="11.5" Foreground="#E6B85C" Margin="2,4,0,0" Visibility="Collapsed"/>
+                  <TextBlock Text="Отключённые сервисы скрываются из хаба, не опрашивают лимиты и не учитываются в общей статистике." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="2,4,0,14"/>
+
+                  <TextBlock Text="Обновления" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+
+                  <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                    <StackPanel>
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                          <TextBlock Text="Проверять релизы на GitHub" FontSize="13" FontWeight="SemiBold"/>
+                          <TextBlock x:Name="AppUpdateVerSub" Text="Текущая версия" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                        </StackPanel>
+                        <CheckBox x:Name="AppAutoUpdate" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
+                      </Grid>
+                      <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="AppUpdateStatus" Text="" FontSize="11.5" Foreground="#8E8E96" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                        <Button x:Name="AppOpenUpdateBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Content="Обновить…" Padding="10,5" FontSize="12" Margin="0,0,6,0" Visibility="Collapsed"/>
+                        <Button x:Name="AppCheckUpdateBtn" Grid.Column="2" Style="{StaticResource SoftBtn}" Content="Проверить" Padding="10,5" FontSize="12"/>
+                      </Grid>
                     </StackPanel>
-                  </Button>
+                  </Border>
                 </StackPanel>
-              </Border>
+              </ScrollViewer>
 
-              <TextBlock x:Name="AppSettingsHint" Text="Должен быть включён хотя бы один сервис." FontSize="11.5" Foreground="#E6B85C" Margin="2,4,0,0" Visibility="Collapsed"/>
-              <TextBlock Text="Отключённые сервисы скрываются из хаба, не опрашивают лимиты и не учитываются в общей статистике." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="2,6,0,0"/>
-
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+              <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                 <Button x:Name="AppSettingsCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
                 <Button x:Name="AppSettingsSave" Style="{StaticResource PrimaryBtn}" Content="Сохранить"/>
               </StackPanel>
+            </Grid>
+          </Border>
+        </Border>
+
+        <!-- Модальное окно обновления -->
+        <Border x:Name="UpdateOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+            <StackPanel>
+              <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="34" Height="34" CornerRadius="9" Background="#1D2744" BorderBrush="#354880" BorderThickness="1" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#8AA4FF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock x:Name="UpdateModalTitle" Text="Доступно обновление" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="UpdateModalVer" Text="" FontSize="12" Foreground="#8AA4FF" Margin="0,1,0,0"/>
+                </StackPanel>
+              </Grid>
+
+              <Border Background="#141418" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" MaxHeight="220">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <TextBlock x:Name="UpdateModalNotes" Text="" FontSize="12" Foreground="#C4C4CC" TextWrapping="Wrap" LineHeight="18"/>
+                </ScrollViewer>
+              </Border>
+
+              <TextBlock x:Name="UpdateModalStatus" Text="" FontSize="12" Foreground="#8AA4FF" TextWrapping="Wrap" Margin="2,10,0,0" Visibility="Collapsed"/>
+
+              <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="UpdateOpenGithub" Style="{StaticResource GhostBtn}" Padding="8,7" ToolTip="Открыть релиз на GitHub">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8A7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#8E8E96" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                    <TextBlock Text="GitHub" FontSize="12" Foreground="#9A9AA4" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                  <Button x:Name="UpdateCancel" Style="{StaticResource GhostBtn}" Content="Позже" Margin="0,0,8,0"/>
+                  <Button x:Name="UpdateInstall" Style="{StaticResource PrimaryBtn}" Content="Установить"/>
+                </StackPanel>
+              </Grid>
             </StackPanel>
           </Border>
         </Border>
@@ -1124,6 +1254,14 @@ function Load-Cache {
             } elseif ($prop.Name -eq '__enabled_services__') {
                 $svcs = @($prop.Value | ForEach-Object { ([string]$_).ToLowerInvariant().Trim() } | Where-Object { $_ -in 'gemini', 'codex' } | Select-Object -Unique)
                 if ($svcs.Count -gt 0) { $script:EnabledServices = $svcs }
+            } elseif ($prop.Name -eq '__auto_check_updates__') {
+                $script:AutoCheckUpdates = [bool]$prop.Value
+            } elseif ($prop.Name -eq '__update_check_at__') {
+                try {
+                    if ($prop.Value) {
+                        $script:UpdateCheckAt = [datetime]::Parse([string]$prop.Value, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+                    }
+                } catch {}
             } elseif ($prop.Name -eq '__codex_bin__') {
                 $script:CodexBin = [string]$prop.Value
             } elseif ($prop.Name -eq '__codex_order__') {
@@ -1196,9 +1334,11 @@ function Save-Cache {
             '__colors__'        = $colorsOut
             '__quota_prefs__'   = $qpOut
             '__window_height__'  = $(if ($script:SavedHeight -gt 0) { [math]::Round($script:SavedHeight) } else { 0 })
-            '__provider__'       = $script:Provider
+            '__provider__'         = $script:Provider
             '__enabled_services__' = [object[]]$script:EnabledServices
-            '__codex_bin__'      = [string]$script:CodexBin
+            '__auto_check_updates__' = [bool]$script:AutoCheckUpdates
+            '__update_check_at__'    = $(if ($script:UpdateCheckAt -gt [datetime]::MinValue) { $script:UpdateCheckAt.ToUniversalTime().ToString('o') } else { '' })
+            '__codex_bin__'        = [string]$script:CodexBin
             '__codex_order__'   = [object[]]$codexOrderOut
             '__codex_envs__'    = [object[]]$codexOut
         }
@@ -5051,10 +5191,368 @@ function Update-AppSettingsState {
     $AppCodexPathBtn.Visibility = if ($c) { 'Visible' } else { 'Collapsed' }
 }
 
+# --- автообновление по GitHub Releases -----------------------------------------
+function ConvertTo-SemVer([string]$raw) {
+    $s = ([string]$raw).Trim()
+    if (-not $s) { return $null }
+    if ($s -match '^[vV](.+)$') { $s = $Matches[1].Trim() }
+    $pre = ''
+    if ($s -match '^([0-9]+(?:\.[0-9]+){0,3})(?:-(.+))?$') {
+        $core = $Matches[1]
+        if ($Matches[2]) { $pre = $Matches[2].Trim() }
+    } else {
+        return $null
+    }
+    $parts = @($core.Split('.') | ForEach-Object { [int]$_ })
+    while ($parts.Count -lt 3) { $parts += 0 }
+    if ($parts.Count -eq 3) { $ver = [version]::new($parts[0], $parts[1], $parts[2]) }
+    else { $ver = [version]::new($parts[0], $parts[1], $parts[2], $parts[3]) }
+    return [pscustomobject]@{ Ver = $ver; Pre = $pre; Raw = $s }
+}
+
+function Compare-AppVersion([string]$remoteTag, [string]$localVer) {
+    $r = ConvertTo-SemVer $remoteTag
+    $l = ConvertTo-SemVer $localVer
+    if (-not $r -or -not $l) { return 0 }
+    $c = $r.Ver.CompareTo($l.Ver)
+    if ($c -ne 0) { return [math]::Sign($c) }
+    if (-not $r.Pre -and $l.Pre) { return 1 }
+    if ($r.Pre -and -not $l.Pre) { return -1 }
+    return [math]::Sign([string]::Compare($r.Pre, $l.Pre, [StringComparison]::OrdinalIgnoreCase))
+}
+
+$UpdateCheckScript = {
+    param([string]$Repo, [string]$LocalVer)
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    } catch {}
+    $url = "https://api.github.com/repos/$Repo/releases/latest"
+    $headers = @{
+        'User-Agent' = "MultiGravity/$LocalVer"
+        'Accept'     = 'application/vnd.github+json'
+    }
+    try {
+        $rel = Invoke-RestMethod -Uri $url -Headers $headers -TimeoutSec 10 -ErrorAction Stop
+        $tag = [string]$rel.tag_name
+        if (-not $tag) { return [pscustomobject]@{ Ok = $true; NoRelease = $true } }
+        $zipUrl = ''
+        if ($rel.PSObject.Properties['assets'] -and $rel.assets) {
+            $zips = @($rel.assets | Where-Object { $_.name -like '*.zip' -and $_.browser_download_url })
+            $pref = $zips | Where-Object { $_.name -like '*multigravity*' } | Select-Object -First 1
+            if ($pref) { $zipUrl = [string]$pref.browser_download_url }
+            elseif ($zips.Count -eq 1) { $zipUrl = [string]$zips[0].browser_download_url }
+        }
+        if (-not $zipUrl -and $rel.PSObject.Properties['zipball_url'] -and $rel.zipball_url) {
+            $zipUrl = [string]$rel.zipball_url
+        }
+        if (-not $zipUrl) {
+            $zipUrl = "https://api.github.com/repos/$Repo/zipball/$tag"
+        }
+        return [pscustomobject]@{
+            Ok          = $true
+            NoRelease   = $false
+            Tag         = $tag
+            Name        = $(if ($rel.name) { [string]$rel.name } else { $tag })
+            Body        = [string]$rel.body
+            HtmlUrl     = $(if ($rel.html_url) { [string]$rel.html_url } else { "https://github.com/$Repo/releases/tag/$tag" })
+            ZipUrl      = $zipUrl
+            PublishedAt = [string]$rel.published_at
+        }
+    } catch {
+        $code = 0
+        try {
+            if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+                $code = [int]$_.Exception.Response.StatusCode
+            }
+        } catch {}
+        if ($code -eq 404) {
+            return [pscustomobject]@{ Ok = $true; NoRelease = $true }
+        }
+        return [pscustomobject]@{ Ok = $false; Error = $_.Exception.Message; StatusCode = $code }
+    }
+}
+
+$UpdateApplyScript = {
+    param([string]$AppDir, [string]$Tag, [string]$ZipUrl, [string]$LocalVer, [string]$TempBase)
+    $gitCmd = Get-Command git -ErrorAction SilentlyContinue
+    $hasGit = [IO.Directory]::Exists((Join-Path $AppDir '.git')) -and ($null -ne $gitCmd)
+    if ($hasGit) {
+        $runGit = {
+            param([string]$gitArgs)
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $gitCmd.Source
+            $psi.Arguments = "-c safe.directory=* -C `"$AppDir`" $gitArgs"
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $out = $p.StandardOutput.ReadToEnd()
+            $err = $p.StandardError.ReadToEnd()
+            $p.WaitForExit()
+            return [pscustomobject]@{ Code = $p.ExitCode; Out = $out; Err = $err }
+        }
+        try {
+            $st = & $runGit 'status --porcelain --untracked-files=no'
+            if ($st.Code -ne 0) {
+                return [pscustomobject]@{ Ok = $false; Error = "Не удалось проверить статус Git: $($st.Err.Trim())" }
+            }
+            if ($st.Out.Trim()) {
+                return [pscustomobject]@{ Ok = $false; Error = 'В папке MultiGravity есть незакоммиченные изменения. Сохраните или откатите их в Git перед обновлением.' }
+            }
+            $ft = & $runGit 'fetch origin --tags'
+            if ($ft.Code -ne 0) {
+                return [pscustomobject]@{ Ok = $false; Error = "Не удалось загрузить релиз через git fetch: $($ft.Err.Trim())" }
+            }
+            $br = & $runGit 'symbolic-ref --short -q HEAD'
+            $branch = $br.Out.Trim()
+            if ($branch) {
+                $mg = & $runGit "merge --ff-only $Tag"
+                if ($mg.Code -ne 0) {
+                    $msg = ($mg.Err + ' ' + $mg.Out).Trim()
+                    return [pscustomobject]@{ Ok = $false; Error = "Не удалось выполнить fast-forward до $Tag ($msg). Обновите репозиторий вручную." }
+                }
+            } else {
+                $co = & $runGit "checkout --quiet $Tag"
+                if ($co.Code -ne 0) {
+                    return [pscustomobject]@{ Ok = $false; Error = "Не удалось переключиться на $Tag ($($co.Err.Trim()))." }
+                }
+            }
+            return [pscustomobject]@{ Ok = $true; Mode = 'git'; Tag = $Tag }
+        } catch {
+            return [pscustomobject]@{ Ok = $false; Error = "Ошибка Git: $($_.Exception.Message)" }
+        }
+    }
+
+    # Установка из ZIP-архива релиза (если скачано без .git)
+    $stageRoot = [IO.Path]::GetFullPath($TempBase)
+    $appRoot = [IO.Path]::GetFullPath($AppDir)
+    $stage = Join-Path $stageRoot ('update-' + [guid]::NewGuid().ToString('N'))
+    $zipFile = Join-Path $stage 'release.zip'
+    $extDir = Join-Path $stage 'extracted'
+    try {
+        [void][IO.Directory]::CreateDirectory($stage)
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $headers = @{ 'User-Agent' = "MultiGravity/$LocalVer" }
+        Invoke-WebRequest -Uri $ZipUrl -Headers $headers -OutFile $zipFile -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zipFile, $extDir)
+
+        $srcRoot = $extDir
+        if (-not [IO.File]::Exists((Join-Path $srcRoot 'launcher.ps1'))) {
+            $firstDir = [IO.Directory]::GetDirectories($extDir) | Select-Object -First 1
+            if ($firstDir -and [IO.File]::Exists((Join-Path $firstDir 'launcher.ps1'))) {
+                $srcRoot = $firstDir
+            } else {
+                return [pscustomobject]@{ Ok = $false; Error = 'В архиве релиза не найден launcher.ps1.' }
+            }
+        }
+
+        $tokens = $null; $errs = $null
+        [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $srcRoot 'launcher.ps1'), [ref]$tokens, [ref]$errs)
+        if ($errs -and $errs.Count -gt 0) {
+            return [pscustomobject]@{ Ok = $false; Error = 'Скачанный launcher.ps1 повреждён (ошибка синтаксиса). Обновление отменено.' }
+        }
+
+        $skipTop = @('.git', '.horizon-cache', 'Microsoft', '__pycache__', 'multigravity.ico')
+        $copyDir = $null
+        $copyDir = {
+            param([string]$from, [string]$to, [bool]$isRoot)
+            [void][IO.Directory]::CreateDirectory($to)
+            foreach ($f in [IO.Directory]::GetFiles($from)) {
+                $name = [IO.Path]::GetFileName($f)
+                if ($isRoot -and ($skipTop -contains $name)) { continue }
+                [IO.File]::Copy($f, (Join-Path $to $name), $true)
+            }
+            foreach ($d in [IO.Directory]::GetDirectories($from)) {
+                $name = [IO.Path]::GetFileName($d)
+                if ($isRoot -and ($skipTop -contains $name)) { continue }
+                & $copyDir $d (Join-Path $to $name) $false
+            }
+        }
+        & $copyDir $srcRoot $appRoot $true
+        return [pscustomobject]@{ Ok = $true; Mode = 'zip'; Tag = $Tag }
+    } catch {
+        return [pscustomobject]@{ Ok = $false; Error = "Не удалось скачать или распаковать обновление: $($_.Exception.Message)" }
+    } finally {
+        try { if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) } } catch {}
+    }
+}
+
+function Update-UpdateUi {
+    $hasUpdate = ($null -ne $script:UpdateInfo)
+    if ($BtnSettingsDot) {
+        $BtnSettingsDot.Visibility = if ($hasUpdate) { 'Visible' } else { 'Collapsed' }
+    }
+    if ($UpdateBanner) {
+        $showBanner = $hasUpdate -and ($script:UpdateDismissed -ne $script:UpdateInfo.Tag)
+        if ($showBanner) {
+            $UpdateBannerTitle.Text = "Доступно обновление $($script:UpdateInfo.Tag)"
+            $sub = if ($script:UpdateInfo.Name -and $script:UpdateInfo.Name -ne $script:UpdateInfo.Tag) { $script:UpdateInfo.Name } else { "Текущая версия v$($script:AppVersion)" }
+            $UpdateBannerSub.Text = $sub
+            $UpdateBanner.Visibility = 'Visible'
+        } else {
+            $UpdateBanner.Visibility = 'Collapsed'
+        }
+    }
+    if ($AppUpdateVerSub) {
+        $AppUpdateVerSub.Text = "Текущая версия: v$($script:AppVersion)"
+    }
+    if ($AppSettingsVerText) {
+        $AppSettingsVerText.Text = "Параметры хаба · v$($script:AppVersion)"
+    }
+    if ($AppUpdateStatus) {
+        $txt = $script:UpdateStatusText
+        $tone = $script:UpdateStatusTone
+        if (-not $txt) {
+            if ($hasUpdate) { $txt = "Доступна версия $($script:UpdateInfo.Tag)"; $tone = 'accent' }
+            elseif ($script:UpdateCheckAt -gt [datetime]::MinValue) { $txt = "Проверено в $($script:UpdateCheckAt.ToLocalTime().ToString('HH:mm'))"; $tone = 'muted' }
+            else { $txt = 'Обновления ещё не проверялись'; $tone = 'muted' }
+        }
+        $fgHex = switch ($tone) { 'ok' { '#5FD3A5' } 'accent' { '#8AA4FF' } 'err' { '#FF8A8A' } default { '#8E8E96' } }
+        $AppUpdateStatus.Text = $txt
+        $AppUpdateStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($fgHex))
+    }
+    if ($AppOpenUpdateBtn) {
+        $AppOpenUpdateBtn.Visibility = if ($hasUpdate) { 'Visible' } else { 'Collapsed' }
+    }
+    if ($AppCheckUpdateBtn) {
+        $checking = ($null -ne $script:UpdateAsync)
+        $AppCheckUpdateBtn.IsEnabled = (-not $checking) -and (-not $script:UpdateApplying)
+        $AppCheckUpdateBtn.Content = if ($checking) { 'Проверка…' } else { 'Проверить' }
+    }
+}
+
+function Start-UpdateCheck([switch]$Manual) {
+    if ($script:UpdateAsync -or $script:UpdateApplying) { return }
+    $script:UpdateManual = [bool]$Manual
+    if ($Manual) {
+        $script:UpdateStatusText = 'Проверка релизов на GitHub…'
+        $script:UpdateStatusTone = 'accent'
+        Update-UpdateUi
+    }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($UpdateCheckScript).AddArgument($script:UpdateRepo).AddArgument($script:AppVersion)
+    $script:UpdatePS = $ps
+    $script:UpdateAsync = $ps.BeginInvoke()
+    if ($Manual) { Update-UpdateUi }
+}
+
+function Apply-UpdateCheck($res) {
+    $manual = $script:UpdateManual
+    $script:UpdateManual = $false
+    $r = @($res)[0]
+    if (-not $r -or -not $r.Ok) {
+        $err = if ($r -and $r.Error) { [string]$r.Error } else { 'нет ответа от GitHub' }
+        if ($manual) {
+            $script:UpdateStatusText = "Ошибка проверки: $err"
+            $script:UpdateStatusTone = 'err'
+        }
+        Update-UpdateUi
+        return
+    }
+    $script:UpdateCheckAt = (Get-Date).ToUniversalTime()
+    Save-Cache
+    if ($r.NoRelease) {
+        $script:UpdateInfo = $null
+        if ($manual) {
+            $script:UpdateStatusText = 'Опубликованных релизов пока нет'
+            $script:UpdateStatusTone = 'muted'
+        }
+        Update-UpdateUi
+        return
+    }
+    $cmp = Compare-AppVersion $r.Tag $script:AppVersion
+    if ($cmp -gt 0) {
+        $script:UpdateInfo = $r
+        if ($manual) { $script:UpdateDismissed = '' }
+        $script:UpdateStatusText = "Доступна версия $($r.Tag)"
+        $script:UpdateStatusTone = 'accent'
+    } else {
+        $script:UpdateInfo = $null
+        $script:UpdateStatusText = "Установлена актуальная версия (v$($script:AppVersion))"
+        $script:UpdateStatusTone = 'ok'
+    }
+    Update-UpdateUi
+}
+
+function Show-UpdateModal {
+    if (-not $script:UpdateInfo) { return }
+    $u = $script:UpdateInfo
+    $UpdateModalTitle.Text = if ($u.Name -and $u.Name -ne $u.Tag) { $u.Name } else { "Обновление $($u.Tag)" }
+    $UpdateModalVer.Text = "v$($script:AppVersion) → $($u.Tag)"
+    $notes = ([string]$u.Body).Trim()
+    if (-not $notes) { $notes = "Вышел новый релиз $($u.Tag) на GitHub.`nНажмите «Установить», чтобы автоматически обновить файлы MultiGravity и перезапустить окно." }
+    $UpdateModalNotes.Text = $notes
+    $UpdateModalStatus.Visibility = 'Collapsed'
+    $UpdateInstall.IsEnabled = (-not $script:UpdateApplying)
+    $UpdateInstall.Content = if ($script:UpdateApplying) { 'Обновление…' } else { 'Установить' }
+    $UpdateCancel.IsEnabled = (-not $script:UpdateApplying)
+    $UpdateOverlay.Visibility = 'Visible'
+}
+
+function Start-ApplyUpdate {
+    if ($script:UpdateApplying -or -not $script:UpdateInfo) { return }
+    $u = $script:UpdateInfo
+    $script:UpdateApplying = $true
+    $UpdateInstall.IsEnabled = $false
+    $UpdateInstall.Content = 'Обновление…'
+    $UpdateCancel.IsEnabled = $false
+    $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+    $UpdateModalStatus.Text = "Скачивание и установка $($u.Tag)…"
+    $UpdateModalStatus.Visibility = 'Visible'
+    Update-UpdateUi
+
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($UpdateApplyScript).AddArgument($PSScriptRoot).AddArgument($u.Tag).AddArgument($u.ZipUrl).AddArgument($script:AppVersion).AddArgument($script:TempDir)
+    $script:UpdateApplyPS = $ps
+    $script:UpdateApplyAsync = $ps.BeginInvoke()
+}
+
+function Restart-Launcher {
+    Save-Cache
+    if ($script:Mutex) {
+        try { $script:Mutex.ReleaseMutex() } catch {}
+        try { $script:Mutex.Dispose() } catch {}
+        $script:Mutex = $null
+    }
+    $target = Join-Path $PSScriptRoot 'launcher.ps1'
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'powershell.exe'
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$target`" -Restart"
+    $psi.WorkingDirectory = $PSScriptRoot
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    [void][System.Diagnostics.Process]::Start($psi)
+    $Window.Close()
+}
+
+function Complete-ApplyUpdate($res) {
+    $script:UpdateApplying = $false
+    $r = @($res)[0]
+    if ($r -and $r.Ok) {
+        $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5FD3A5'))
+        $UpdateModalStatus.Text = "Готово! Перезапускаем MultiGravity $($r.Tag)…"
+        Restart-Launcher
+        return
+    }
+    $err = if ($r -and $r.Error) { [string]$r.Error } else { 'неизвестная ошибка обновления' }
+    $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#FF8A8A'))
+    $UpdateModalStatus.Text = $err
+    $UpdateModalStatus.Visibility = 'Visible'
+    $UpdateInstall.IsEnabled = $true
+    $UpdateInstall.Content = 'Повторить'
+    $UpdateCancel.IsEnabled = $true
+    Update-UpdateUi
+}
+
 function Show-AppSettings {
     $AppSvcGemini.IsChecked = (Test-ServiceEnabled 'gemini')
     $AppSvcCodex.IsChecked = (Test-ServiceEnabled 'codex')
+    $AppAutoUpdate.IsChecked = [bool]$script:AutoCheckUpdates
     Update-AppSettingsState
+    Update-UpdateUi
     $AppSettingsOverlay.Visibility = 'Visible'
 }
 
@@ -5065,7 +5563,9 @@ function Save-AppSettings {
     if (-not $next.Count) { Update-AppSettingsState; return }
 
     $prev = ($script:EnabledServices -join ',')
+    $prevAuto = [bool]$script:AutoCheckUpdates
     $script:EnabledServices = $next
+    $script:AutoCheckUpdates = [bool]$AppAutoUpdate.IsChecked
     $AppSettingsOverlay.Visibility = 'Collapsed'
 
     if ($prev -ne ($next -join ',')) {
@@ -5077,6 +5577,7 @@ function Save-AppSettings {
         if (Test-ServiceEnabled 'gemini') { Start-QuotaQuery }
         if (Test-ServiceEnabled 'codex') { Load-CodexEnvs; Seed-CodexLocalLimits; Start-CodexQuotaQuery }
     } else {
+        if ($prevAuto -ne $script:AutoCheckUpdates) { Save-Cache }
         Apply-EnabledServices -NoSave
     }
 }
@@ -5174,9 +5675,11 @@ function Submit-Create {
 
 # --- окно -------------------------------------------------------------------------------
 $Window = [Windows.Markup.XamlReader]::Parse($WindowXaml.Replace('__TITLE__', $WindowTitle))
-foreach ($n in 'Header', 'Logo', 'Subtitle', 'ProviderBar', 'ProviderSwitch', 'TabGemini', 'TabCodex', 'BtnMin', 'BtnClose', 'List',
+foreach ($n in 'Header', 'Logo', 'Subtitle', 'ProviderBar', 'ProviderSwitch', 'TabGemini', 'TabCodex',
+               'UpdateBanner', 'UpdateBannerTitle', 'UpdateBannerSub', 'UpdateBannerBtn', 'UpdateBannerClose',
+               'BtnMin', 'BtnClose', 'List',
                'MainProgressWrap', 'MainProgressPill', 'MainProgressTrans',
-               'BtnNew', 'BtnNewText', 'BtnDoctor', 'BtnFolder', 'BtnSettings', 'BtnRefresh',
+               'BtnNew', 'BtnNewText', 'BtnDoctor', 'BtnFolder', 'BtnSettings', 'BtnSettingsDot', 'BtnRefresh',
                'BtnRefreshRing', 'BtnRefreshIcon', 'BtnRefreshScale', 'BtnRefreshRot',
                'ResizeTop', 'ResizeBottom',
                'Toast', 'ToastText', 'CreateOverlay', 'NewName', 'NewDesc', 'ModeClean', 'ModeInherit', 'ModeClone',
@@ -5189,7 +5692,11 @@ foreach ($n in 'Header', 'Logo', 'Subtitle', 'ProviderBar', 'ProviderSwitch', 'T
                'CodexOverlay', 'CodexModeConnect', 'CodexModeCreate', 'CodexConnectFields', 'CodexPathInput', 'CodexBrowseBtn',
                'CodexDetectBox', 'CodexDetectText', 'CodexUserDataInput', 'CodexUserDataBrowseBtn', 'CodexNameInput',
                'CodexDescInput', 'CodexLaunchCheck', 'CodexError', 'CodexCancel', 'CodexOk',
-               'AppSettingsOverlay', 'AppSvcGemini', 'AppSvcCodex', 'AppCodexPathBtn', 'AppSettingsHint', 'AppSettingsCancel', 'AppSettingsSave',
+               'AppSettingsOverlay', 'AppSettingsVerText', 'AppSvcGemini', 'AppSvcCodex', 'AppCodexPathBtn', 'AppSettingsHint',
+               'AppUpdateVerSub', 'AppAutoUpdate', 'AppUpdateStatus', 'AppOpenUpdateBtn', 'AppCheckUpdateBtn',
+               'AppSettingsCancel', 'AppSettingsSave',
+               'UpdateOverlay', 'UpdateModalTitle', 'UpdateModalVer', 'UpdateModalNotes', 'UpdateModalStatus',
+               'UpdateOpenGithub', 'UpdateCancel', 'UpdateInstall',
                'CodexAppOverlay', 'CodexAppDetectedText', 'CodexBinInput', 'CodexBinBrowse', 'CodexBinAuto', 'CodexAppCancel', 'CodexAppSave',
                'BtnStatsAll', 'BtnStopAll', 'StatsOverlay', 'StatsHeader', 'StatsBack', 'StatsTitle', 'StatsSub', 'StatsRefresh',
                'StatsRefreshRing', 'StatsRefreshIcon', 'StatsRefreshScale', 'StatsRefreshRot',
@@ -5542,8 +6049,22 @@ $AppSvcGemini.Add_Unchecked({ Update-AppSettingsState })
 $AppSvcCodex.Add_Checked({ Update-AppSettingsState })
 $AppSvcCodex.Add_Unchecked({ Update-AppSettingsState })
 $AppCodexPathBtn.Add_Click({ Show-CodexAppSettings })
+$AppCheckUpdateBtn.Add_Click({ Start-UpdateCheck -Manual })
+$AppOpenUpdateBtn.Add_Click({ $AppSettingsOverlay.Visibility = 'Collapsed'; Show-UpdateModal })
 $AppSettingsCancel.Add_Click({ $AppSettingsOverlay.Visibility = 'Collapsed' })
 $AppSettingsSave.Add_Click({ Save-AppSettings })
+
+$UpdateBannerBtn.Add_Click({ Show-UpdateModal })
+$UpdateBannerClose.Add_Click({
+    if ($script:UpdateInfo) { $script:UpdateDismissed = [string]$script:UpdateInfo.Tag }
+    Update-UpdateUi
+})
+$UpdateOpenGithub.Add_Click({
+    $url = if ($script:UpdateInfo -and $script:UpdateInfo.HtmlUrl) { [string]$script:UpdateInfo.HtmlUrl } else { "https://github.com/$($script:UpdateRepo)/releases" }
+    try { Start-Process $url } catch {}
+})
+$UpdateCancel.Add_Click({ if (-not $script:UpdateApplying) { $UpdateOverlay.Visibility = 'Collapsed' } })
+$UpdateInstall.Add_Click({ Start-ApplyUpdate })
 
 $Window.Add_PreviewKeyDown({
     param($s, $e)
@@ -5551,6 +6072,7 @@ $Window.Add_PreviewKeyDown({
         if ($script:Drag -and $script:Drag.Active) { End-Drag $false; $e.Handled = $true }
         elseif ($script:TagDrag -and $script:TagDrag.Active) { End-TagDrag $false; $e.Handled = $true }
         elseif ($DialogOverlay.Visibility -eq 'Visible') { $DialogOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
+        elseif ($UpdateOverlay.Visibility -eq 'Visible') { if (-not $script:UpdateApplying) { $UpdateOverlay.Visibility = 'Collapsed' }; $e.Handled = $true }
         elseif ($CodexAppOverlay.Visibility -eq 'Visible') { $CodexAppOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
         elseif ($AppSettingsOverlay.Visibility -eq 'Visible') { $AppSettingsOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
         elseif ($CodexOverlay.Visibility -eq 'Visible') { $CodexOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
@@ -5559,6 +6081,7 @@ $Window.Add_PreviewKeyDown({
         elseif ($StatsOverlay.Visibility -eq 'Visible') { Reset-RefreshAnim 'stats' -Immediate; $StatsOverlay.Visibility = 'Collapsed'; $e.Handled = $true }
     } elseif ($e.Key -eq 'Return') {
         if ($DialogOverlay.Visibility -eq 'Visible') { Confirm-Dialog; $e.Handled = $true }
+        elseif ($UpdateOverlay.Visibility -eq 'Visible') { if ($UpdateInstall.IsEnabled) { Start-ApplyUpdate }; $e.Handled = $true }
         elseif ($CodexAppOverlay.Visibility -eq 'Visible') { Save-CodexAppSettings; $e.Handled = $true }
         elseif ($AppSettingsOverlay.Visibility -eq 'Visible' -and $AppSettingsSave.IsEnabled) { Save-AppSettings; $e.Handled = $true }
         elseif ($CodexOverlay.Visibility -eq 'Visible') { Submit-CodexCreate; $e.Handled = $true }
@@ -5569,7 +6092,7 @@ $Window.Add_PreviewKeyDown({
         }
         elseif ($CreateOverlay.Visibility -eq 'Visible' -and $NewOk.IsEnabled) { Submit-Create; $e.Handled = $true }
     } elseif ($e.Key -eq 'N' -and [Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        if ($DialogOverlay.Visibility -ne 'Visible' -and $AccountOverlay.Visibility -ne 'Visible' -and $CodexAppOverlay.Visibility -ne 'Visible' -and $AppSettingsOverlay.Visibility -ne 'Visible') {
+        if ($DialogOverlay.Visibility -ne 'Visible' -and $AccountOverlay.Visibility -ne 'Visible' -and $CodexAppOverlay.Visibility -ne 'Visible' -and $AppSettingsOverlay.Visibility -ne 'Visible' -and $UpdateOverlay.Visibility -ne 'Visible') {
             if ($script:Provider -eq 'codex') { Show-CodexCreate } else { Show-Create }
             $e.Handled = $true
         }
@@ -5615,6 +6138,20 @@ $Timer.Add_Tick({
         $script:CodexQuotaPS = $null; $script:CodexQuotaAsync = $null
         Apply-CodexQuota $res
     }
+    if ($script:UpdateAsync -and $script:UpdateAsync.IsCompleted) {
+        $res = @()
+        try { $res = $script:UpdatePS.EndInvoke($script:UpdateAsync) } catch {}
+        $script:UpdatePS.Dispose()
+        $script:UpdatePS = $null; $script:UpdateAsync = $null
+        Apply-UpdateCheck $res
+    }
+    if ($script:UpdateApplyAsync -and $script:UpdateApplyAsync.IsCompleted) {
+        $res = @()
+        try { $res = $script:UpdateApplyPS.EndInvoke($script:UpdateApplyAsync) } catch {}
+        $script:UpdateApplyPS.Dispose()
+        $script:UpdateApplyPS = $null; $script:UpdateApplyAsync = $null
+        Complete-ApplyUpdate $res
+    }
     $script:Tick++
     $every = if ($script:Pending.Count -gt 0) { 4 } else { 15 }
     if ($script:Tick % $every -eq 0) { Start-StatusQuery }
@@ -5643,6 +6180,7 @@ Apply-EnabledServices -NoSave
 Set-Provider $script:Provider -NoSave
 Apply-Status (& $StatusScript)
 Seed-CodexLocalLimits
+Update-UpdateUi
 Render
 
 if ($Snapshot) {
@@ -5754,8 +6292,35 @@ if ($Snapshot) {
         }
         'demo-hub-settings' {
             $script:Provider = 'gemini'; $TabGemini.IsChecked = $true; $script:LastSig = ''; Render
+            $script:UpdateStatusText = "Установлена актуальная версия (v$($script:AppVersion))"
+            $script:UpdateStatusTone = 'ok'
             Show-AppSettings
-            $Window.Height = 580
+            $Window.Height = 640
+        }
+        'demo-update' {
+            $script:Provider = 'gemini'; $TabGemini.IsChecked = $true; $script:LastSig = ''; Render
+            $script:UpdateInfo = [pscustomobject]@{
+                Tag     = 'v1.2.0'
+                Name    = 'MultiGravity v1.2.0'
+                Body    = "- Поддержка автообновлений по GitHub Releases`n- Перетаскиваемые цветные ярлыки`n- Настройки отслеживаемых сервисов в хабе"
+                HtmlUrl = "https://github.com/$($script:UpdateRepo)/releases"
+                ZipUrl  = ''
+            }
+            Update-UpdateUi
+            $Window.Height = 640
+        }
+        'demo-update-modal' {
+            $script:Provider = 'gemini'; $TabGemini.IsChecked = $true; $script:LastSig = ''; Render
+            $script:UpdateInfo = [pscustomobject]@{
+                Tag     = 'v1.2.0'
+                Name    = 'MultiGravity v1.2.0'
+                Body    = "- Поддержка автообновлений по GitHub Releases`n- Перетаскиваемые цветные ярлыки и выбор цвета`n- Анимация обновления данных`n- Настройки отслеживаемых сервисов в хабе"
+                HtmlUrl = "https://github.com/$($script:UpdateRepo)/releases"
+                ZipUrl  = ''
+            }
+            Update-UpdateUi
+            Show-UpdateModal
+            $Window.Height = 620
         }
         'demo-stats' {
             $today = (Get-Date).Date
@@ -5839,6 +6404,10 @@ if ($Snapshot) {
 } else {
     Start-QuotaQuery
     Start-CodexQuotaQuery
+    $dueUpdate = ($script:UpdateCheckAt -le [datetime]::MinValue) -or (((Get-Date).ToUniversalTime() - $script:UpdateCheckAt.ToUniversalTime()).TotalHours -ge 4)
+    if ($script:AutoCheckUpdates -and $dueUpdate) {
+        Start-UpdateCheck
+    }
     $Timer.Start()
 }
 
