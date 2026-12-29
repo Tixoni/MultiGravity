@@ -1,4 +1,4 @@
-﻿#requires -version 5.1
+﻿﻿#requires -version 5.1
 # MultiGravity: лаунчер нескольких аккаунтов Antigravity поверх pgrav (ParaGravity).
 # Статусы читаются напрямую (папки профилей + процессы), pgrav вызывается только для действий.
 param([string]$Snapshot, [string]$SnapshotView, [switch]$Restart)
@@ -6,7 +6,7 @@ param([string]$Snapshot, [string]$SnapshotView, [switch]$Restart)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing, Microsoft.VisualBasic
 
 $WindowTitle = 'MultiGravity'
-$script:AppVersion = '1.1.0'
+$script:AppVersion = '1.2.0'
 $script:UpdateRepo = 'Tixoni/MultiGravity'
 
 # --- один экземпляр ---------------------------------------------------------
@@ -4575,12 +4575,14 @@ function Render-Stats {
                 $accByDay[$dk][$ak] += [double]$ar.'in' + [double]$ar.cache + [double]$ar.out
             }
         }
+        $useHeat = ($script:StatsPeriod -notin @('7', '30'))
         $days = switch ($script:StatsPeriod) {
             '7' { 7 } '30' { 30 }
             default {
                 $firstAct = @($allActs | Where-Object { $_ })
                 $first = if ($firstAct.Count) { [datetime]::ParseExact([string]$firstAct[0].d, 'yyyy-MM-dd', $inv) } else { $today }
-                [int][math]::Min([math]::Max(($today - $first).TotalDays + 1, 7), 60)
+                $startMon = $first.AddDays(-(([int]$first.DayOfWeek + 6) % 7))
+                [int](($today - $startMon).TotalDays + 1)
             }
         }
         $maxMin = 0.0
@@ -4589,6 +4591,86 @@ function Render-Stats {
             if ($actByDay[$k] -and [double]$actByDay[$k].min -gt $maxMin) { $maxMin = [double]$actByDay[$k].min }
         }
 
+        if ($useHeat) {
+            if (-not $script:StatsHeatMetric) { $script:StatsHeatMetric = 'tok' }
+            $hm = [string]$script:StatsHeatMetric
+            $metricOf = {
+                param($k)
+                $ao = $actByDay[$k]; $ds = $byDay[$k]
+                $r = switch ($hm) {
+                    'req'  { if ($ds) { [double]$ds.N } else { 0.0 } }
+                    'min'  { if ($ao) { [double]$ao.min } else { 0.0 } }
+                    'cost' { if ($ds) { [double]$ds.Cost } else { 0.0 } }
+                    default { if ($ds) { [double]$ds.Tok } else { 0.0 } }
+                }
+                [double]$r
+            }
+            $lerpHex = {
+                param($a, $b, $t)
+                $ca = [Windows.Media.ColorConverter]::ConvertFromString($a)
+                $cb = [Windows.Media.ColorConverter]::ConvertFromString($b)
+                $rr = [int]([double]$ca.R + ([double]$cb.R - [double]$ca.R) * $t)
+                $gg = [int]([double]$ca.G + ([double]$cb.G - [double]$ca.G) * $t)
+                $bb = [int]([double]$ca.B + ([double]$cb.B - [double]$ca.B) * $t)
+                '#{0:X2}{1:X2}{2:X2}' -f $rr, $gg, $bb
+            }
+            $startMon = $today.AddDays(-($days - 1))
+            $nz = @(@(for ($i = $days - 1; $i -ge 0; $i--) {
+                $v = [double](& $metricOf ($today.AddDays(-$i).ToString('yyyy-MM-dd')))
+                if ($v -gt 0) { $v }
+            }) | Sort-Object)
+            $q = @(0.0, 0.0, 0.0)
+            if ($nz.Count) { $q = @(0.25, 0.5, 0.75 | ForEach-Object { [double]$nz[[int][math]::Floor($_ * ($nz.Count - 1))] }) }
+            # record day per metric is stored on disk so it survives log cleanup
+            $recFile = Join-Path $env:LOCALAPPDATA 'MultiGravity\records.json'
+            $recKey = "$($script:StatsKey)|$([int]$incGemini)$([int]$incCodex)|$hm"
+            $recs = @{}
+            try {
+                if (Test-Path $recFile) {
+                    $recObj = Get-Content $recFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                    foreach ($rp in $recObj.PSObject.Properties) { $recs[$rp.Name] = $rp.Value }
+                }
+            } catch { }
+            $bestK = $null; $bestV = 0.0
+            for ($i = $days - 1; $i -ge 0; $i--) {
+                $bk = $today.AddDays(-$i).ToString('yyyy-MM-dd')
+                $bv = [double](& $metricOf $bk)
+                if ($bv -gt $bestV) { $bestV = $bv; $bestK = $bk }
+            }
+            $rec = $recs[$recKey]
+            if ($bestK -and (-not $rec -or $bestV -gt [double]$rec.v)) {
+                $rec = [pscustomobject]@{ d = $bestK; v = $bestV }
+                $recs[$recKey] = $rec
+                try {
+                    $null = New-Item -ItemType Directory -Force -Path (Split-Path $recFile)
+                    [IO.File]::WriteAllText($recFile, ($recs | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+                } catch { }
+            }
+            $recDay = ''; $recVal = 0.0
+            if ($rec) {
+                $rd = $rec.d
+                $recDay = if ($rd -is [datetime]) { $rd.ToString('yyyy-MM-dd') } else { [string]$rd }
+                $recVal = [double]$rec.v
+            }
+            $recValText = switch ($hm) {
+                'req'  { "$(Format-ExactNum $recVal) $(Get-Plural ([int64][math]::Round($recVal)) 'запрос' 'запроса' 'запросов')" }
+                'min'  { Format-Minutes $recVal }
+                'cost' { "~$(Format-Usd $recVal)" }
+                default { "$(Format-ExactNum $recVal) $(Get-Plural ([int64][math]::Round($recVal)) 'токен' 'токена' 'токенов')" }
+            }
+            $recText = ''
+            if ($recDay) {
+                try {
+                    $recDt = [datetime]::ParseExact($recDay, 'yyyy-MM-dd', $inv)
+                    $recText = "★ Рекорд дня · $($recDt.ToString('d MMMM yyyy')) · $recValText"
+                    if ($recDay -eq $today.ToString('yyyy-MM-dd')) { $recText += ' · сегодня' }
+                } catch { $recDay = '' }
+            }
+            $weeks = [int][math]::Ceiling($days / 7.0)
+            $cs = [int][math]::Min(22, [math]::Max(11, [math]::Floor(520 / [math]::Max($weeks, 1)) - 3))
+            $lastMonth = -1
+            $lvlT = @(0.28, 0.5, 0.75, 1.0)
+        }
         $firstLabel = $today.AddDays(-($days - 1)).ToString('d MMM')
         $accentColor = if ($showCodexAccent) { '#5FD3A5' } else { '#8AA4FF' }
         $activeBarHex = if ($showCodexAccent) { '#8FE8C4' } else { '#BCCBFF' }
@@ -4597,6 +4679,28 @@ function Render-Stats {
             '<StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0"><Ellipse Width="6" Height="6" Fill="#8AA4FF" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="Gemini" FontSize="10.5" Foreground="#8E8E96" Margin="0,0,8,0"/><Ellipse Width="6" Height="6" Fill="#5FD3A5" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="GPT" FontSize="10.5" Foreground="#8E8E96"/></StackPanel>'
         } else { '' }
 
+        $rightHeaderXaml = '<TextBlock Grid.Column="1" Text="нажмите на день" FontSize="11" Foreground="#64646C" VerticalAlignment="Center"/>'
+        $gridXaml = "<UniformGrid x:Name=`"ActGrid`" Rows=`"1`" Columns=`"$days`" Height=`"58`"/>"
+        $footerXaml = @"
+<Grid Margin="2,6,2,0">
+  <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76"/>
+  <TextBlock Text="сегодня" FontSize="11" Foreground="#6E6E76" HorizontalAlignment="Right"/>
+</Grid>
+"@
+        if ($useHeat) {
+            $rightHeaderXaml = '<StackPanel x:Name="MetricChips" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"/>'
+            $gridXaml = '<ScrollViewer x:Name="HeatScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False"><Grid x:Name="ActGrid" HorizontalAlignment="Left"/></ScrollViewer>'
+            $footerXaml = @"
+<Grid Margin="2,6,2,0">
+  <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76" VerticalAlignment="Center"/>
+  <StackPanel x:Name="HeatLegend" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+</Grid>
+"@
+        }
+
+        if ($useHeat) {
+            $footerXaml = "<StackPanel>$footerXaml<TextBlock x:Name=`"RecordText`" FontSize=`"11.5`" Foreground=`"#F5C451`" Margin=`"2,6,0,0`"/></StackPanel>"
+        }
         $daySection = [Windows.Markup.XamlReader]::Parse(@"
 <StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -4606,15 +4710,12 @@ function Render-Stats {
       <TextBlock Text="Активность по дням" FontSize="12" Foreground="#8E8E96" VerticalAlignment="Center"/>
       $legendXaml
     </StackPanel>
-    <TextBlock Grid.Column="1" Text="нажмите на день" FontSize="11" Foreground="#64646C" VerticalAlignment="Center"/>
+    $rightHeaderXaml
   </Grid>
   <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="10,10,10,8">
     <StackPanel>
-      <UniformGrid x:Name="ActGrid" Rows="1" Columns="$days" Height="58"/>
-      <Grid Margin="2,6,2,0">
-        <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76"/>
-        <TextBlock Text="сегодня" FontSize="11" Foreground="#6E6E76" HorizontalAlignment="Right"/>
-      </Grid>
+      $gridXaml
+      $footerXaml
       <Border x:Name="DayDetailBox" BorderBrush="#25252B" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0" Visibility="Collapsed">
         <StackPanel>
           <Grid>
@@ -4632,6 +4733,32 @@ function Render-Stats {
 "@)
 
         $actGrid = $daySection.FindName('ActGrid')
+        if ($useHeat) {
+            $cd0 = New-Object Windows.Controls.ColumnDefinition
+            $cd0.Width = [Windows.GridLength]::Auto
+            [void]$actGrid.ColumnDefinitions.Add($cd0)
+            for ($w = 0; $w -lt $weeks; $w++) {
+                $cdw = New-Object Windows.Controls.ColumnDefinition
+                $cdw.Width = New-Object Windows.GridLength ($cs + 3)
+                [void]$actGrid.ColumnDefinitions.Add($cdw)
+            }
+            $rd0 = New-Object Windows.Controls.RowDefinition
+            $rd0.Height = New-Object Windows.GridLength 14
+            [void]$actGrid.RowDefinitions.Add($rd0)
+            for ($w = 0; $w -lt 7; $w++) {
+                $rdw = New-Object Windows.Controls.RowDefinition
+                $rdw.Height = New-Object Windows.GridLength ($cs + 3)
+                [void]$actGrid.RowDefinitions.Add($rdw)
+            }
+            $dowNames = @{ 0 = 'Пн'; 2 = 'Ср'; 4 = 'Пт' }
+            foreach ($dk2 in $dowNames.Keys) {
+                $dl = New-Object Windows.Controls.TextBlock
+                $dl.Text = $dowNames[$dk2]; $dl.FontSize = 10; $dl.Foreground = [Windows.Media.Brushes]::Gray
+                $dl.VerticalAlignment = 'Center'; $dl.Margin = [Windows.Thickness]::new(0, 0, 5, 0)
+                [Windows.Controls.Grid]::SetRow($dl, $dk2 + 1)
+                [void]$actGrid.Children.Add($dl)
+            }
+        }
         $dayCellStyle = $Window.FindResource('DayBarCell')
         $selBgBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($selBgHex))
         $dayCells = @{}
@@ -4656,7 +4783,15 @@ function Render-Stats {
 
             $h = if ($busy -and $maxMin -gt 0) { [math]::Max(4, 56 * $min / $maxMin) } elseif ($busy) { 4 } else { 2 }
             $color = if ($busy) { $accentColor } else { '#2A2A31' }
+            if ($useHeat) {
+                $mv = [double](& $metricOf $k)
+                $lvl = if ($mv -le 0) { 0 } else { 1 + [int]($mv -gt $q[0]) + [int]($mv -gt $q[1]) + [int]($mv -gt $q[2]) }
+                $isC = if (($gMin + $cMin) -gt 0) { $cMin -gt $gMin } else { $cTok -gt $gTok }
+                $dayAccent = if ($showMixedVisual -and $isC) { '#5FD3A5' } else { $accentColor }
+                $color = if ($lvl -eq 0) { '#2A2A31' } else { & $lerpHex '#262630' $dayAccent ($lvlT[$lvl - 1]) }
+            }
             $selBarColor = if ($busy) { $activeBarHex } else { '#525260' }
+            if ($useHeat -and $recDay -and $k -eq $recDay) { $color = '#F5C451'; $selBarColor = '#FFE08A' }
             $tip = if ($busy) {
                 $tLines = @("$($day.ToString('d MMMM, dddd'))", "Активность: $(Format-Minutes $min)")
                 if ($showMixedVisual -and (($gMin -gt 0 -or $gTok -gt 0) -and ($cMin -gt 0 -or $cTok -gt 0))) {
@@ -4671,6 +4806,7 @@ function Render-Stats {
                 "$($day.ToString('d MMMM, dddd'))`nБез работы · 0 токенов"
             }
 
+            if ($useHeat -and $recDay -and $k -eq $recDay) { $tip = "★ Рекорд дня`n$tip" }
             $dayAccs = @()
             if ($isAllMode -and $accByDay.ContainsKey($k)) {
                 $dayAccs = @($accByDay[$k].GetEnumerator() | Where-Object { $_.Value -gt 0 } | Sort-Object Value -Descending | ForEach-Object {
@@ -4696,8 +4832,17 @@ function Render-Stats {
             $bar.Height = $h
             $bar.CornerRadius = [Windows.CornerRadius]::new(2)
             $bar.Margin = [Windows.Thickness]::new(1.5, 0, 1.5, 0)
+            if ($useHeat) {
+                $bar.VerticalAlignment = 'Center'; $bar.HorizontalAlignment = 'Center'
+                $bar.Width = $cs; $bar.Height = $cs
+                $bar.CornerRadius = [Windows.CornerRadius]::new(3)
+                $bar.Margin = [Windows.Thickness]::new(0)
+                $selBg.BorderBrush = [Windows.Media.Brushes]::WhiteSmoke
+                $selBg.BorderThickness = [Windows.Thickness]::new(1.5)
+                $selBg.Background = [Windows.Media.Brushes]::Transparent
+            }
 
-            if ($showMixedVisual -and $busy) {
+            if ($showMixedVisual -and $busy -and -not $useHeat) {
                 $gw = if (($gMin + $cMin) -gt 0) { $gMin } else { $gTok }
                 $cw = if (($gMin + $cMin) -gt 0) { $cMin } else { $cTok }
                 if ($gw -gt 0 -and $cw -gt 0) {
@@ -4745,6 +4890,23 @@ function Render-Stats {
                 Update-SelectedStatsDay
                 $e.Handled = $true
             })
+            if ($useHeat) {
+                $dow = ([int]$day.DayOfWeek + 6) % 7
+                $col = [int][math]::Floor(($day - $startMon).TotalDays / 7)
+                [Windows.Controls.Grid]::SetRow($cell, $dow + 1)
+                [Windows.Controls.Grid]::SetColumn($cell, $col + 1)
+                if ($dow -eq 0 -and $day.Month -ne $lastMonth) {
+                    $lastMonth = $day.Month
+                    if ($col -gt 0 -or $day.AddDays(14).Month -eq $day.Month) {
+                        $ml = New-Object Windows.Controls.TextBlock
+                        $ml.Text = $day.ToString('MMM'); $ml.FontSize = 10; $ml.Foreground = [Windows.Media.Brushes]::Gray
+                        [Windows.Controls.Grid]::SetRow($ml, 0)
+                        [Windows.Controls.Grid]::SetColumn($ml, $col + 1)
+                        [Windows.Controls.Grid]::SetColumnSpan($ml, 3)
+                        [void]$actGrid.Children.Add($ml)
+                    }
+                }
+            }
             [void]$actGrid.Children.Add($cell)
 
             $dayCells[$k] = [pscustomobject]@{
@@ -4758,6 +4920,52 @@ function Render-Stats {
                     Busy = $busy; Mixed = $showMixedVisual; NormalColor = $color; ActiveColor = $selBarColor; Accs = $dayAccs
                 }
             }
+        }
+
+        if ($useHeat) {
+            $chipHost = $daySection.FindName('MetricChips')
+            foreach ($mc in @(@('tok', 'Токены'), @('req', 'Запросы'), @('min', 'Время'), @('cost', '$ API'))) {
+                $isSelChip = ($mc[0] -eq $hm)
+                $chipB = New-Object Windows.Controls.Border
+                $chipB.Tag = $mc[0]; $chipB.Cursor = 'Hand'
+                $chipB.CornerRadius = [Windows.CornerRadius]::new(6)
+                $chipB.Padding = [Windows.Thickness]::new(7, 2, 7, 2)
+                $chipB.Margin = [Windows.Thickness]::new(2, 0, 0, 0)
+                $chipB.Background = if ($isSelChip) { $selBgBrush } else { [Windows.Media.Brushes]::Transparent }
+                $chipT = New-Object Windows.Controls.TextBlock
+                $chipT.Text = $mc[1]; $chipT.FontSize = 11
+                $chipT.Foreground = if ($isSelChip) { [Windows.Media.Brushes]::WhiteSmoke } else { [Windows.Media.Brushes]::Gray }
+                $chipB.Child = $chipT
+                $chipB.Add_MouseLeftButtonUp({ param($s, $e) $script:StatsHeatMetric = [string]$s.Tag; Render-Stats; $e.Handled = $true })
+                [void]$chipHost.Children.Add($chipB)
+            }
+            $leg = $daySection.FindName('HeatLegend')
+            $lt1 = New-Object Windows.Controls.TextBlock
+            $lt1.Text = 'меньше'; $lt1.FontSize = 10.5; $lt1.Foreground = [Windows.Media.Brushes]::Gray; $lt1.Margin = [Windows.Thickness]::new(0, 0, 4, 0)
+            [void]$leg.Children.Add($lt1)
+            foreach ($lv in 0..4) {
+                $lc = New-Object Windows.Controls.Border
+                $lc.Width = 10; $lc.Height = 10; $lc.CornerRadius = [Windows.CornerRadius]::new(2); $lc.Margin = [Windows.Thickness]::new(1.5, 0, 1.5, 0)
+                $lhex = if ($lv -eq 0) { '#2A2A31' } else { & $lerpHex '#262630' $accentColor ($lvlT[$lv - 1]) }
+                $lc.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($lhex))
+                [void]$leg.Children.Add($lc)
+            }
+            $lt2 = New-Object Windows.Controls.TextBlock
+            $lt2.Text = 'больше'; $lt2.FontSize = 10.5; $lt2.Foreground = [Windows.Media.Brushes]::Gray; $lt2.Margin = [Windows.Thickness]::new(4, 0, 0, 0)
+            [void]$leg.Children.Add($lt2)
+
+            $rt = $daySection.FindName('RecordText')
+            if ($recText) { $rt.Text = $recText } else { $rt.Visibility = 'Collapsed' }
+            $hs = $daySection.FindName('HeatScroll')
+            $hs.Add_Loaded({ param($s, $e) $s.ScrollToRightEnd() })
+            $hs.Add_PreviewMouseWheel({
+                param($s, $e)
+                $e.Handled = $true
+                $ev = New-Object Windows.Input.MouseWheelEventArgs ($e.MouseDevice, $e.Timestamp, $e.Delta)
+                $ev.RoutedEvent = [Windows.UIElement]::MouseWheelEvent
+                $ev.Source = $s
+                ([Windows.UIElement]$s.Parent).RaiseEvent($ev)
+            })
         }
 
         $script:StatsDayContext = [pscustomobject]@{
