@@ -6,7 +6,7 @@ param([string]$Snapshot, [string]$SnapshotView, [switch]$Restart)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing, Microsoft.VisualBasic
 
 $WindowTitle = 'MultiGravity'
-$script:AppVersion = '1.2.0'
+$script:AppVersion = '1.2.1'
 $script:UpdateRepo = 'Tixoni/MultiGravity'
 
 # --- один экземпляр ---------------------------------------------------------
@@ -4575,9 +4575,10 @@ function Render-Stats {
                 $accByDay[$dk][$ak] += [double]$ar.'in' + [double]$ar.cache + [double]$ar.out
             }
         }
-        $useHeat = ($script:StatsPeriod -notin @('7', '30'))
+        $useHeat = ($script:StatsPeriod -ne '7')
+        $calMode = $false
         $days = switch ($script:StatsPeriod) {
-            '7' { 7 } '30' { 30 }
+            'today' { 1 } '7' { 7 } '30' { 30 }
             default {
                 $firstAct = @($allActs | Where-Object { $_ })
                 $first = if ($firstAct.Count) { [datetime]::ParseExact([string]$firstAct[0].d, 'yyyy-MM-dd', $inv) } else { $today }
@@ -4585,10 +4586,11 @@ function Render-Stats {
                 [int](($today - $startMon).TotalDays + 1)
             }
         }
-        $maxMin = 0.0
+        $maxMin = 0.0; $maxTokD = 0.0
         for ($i = $days - 1; $i -ge 0; $i--) {
             $k = $today.AddDays(-$i).ToString('yyyy-MM-dd')
             if ($actByDay[$k] -and [double]$actByDay[$k].min -gt $maxMin) { $maxMin = [double]$actByDay[$k].min }
+            if ($byDay[$k] -and [double]$byDay[$k].Tok -gt $maxTokD) { $maxTokD = [double]$byDay[$k].Tok }
         }
 
         if ($useHeat) {
@@ -4614,7 +4616,8 @@ function Render-Stats {
                 $bb = [int]([double]$ca.B + ([double]$cb.B - [double]$ca.B) * $t)
                 '#{0:X2}{1:X2}{2:X2}' -f $rr, $gg, $bb
             }
-            $startMon = $today.AddDays(-($days - 1))
+            $spanStart = $today.AddDays(-($days - 1))
+            $startMon = $spanStart.AddDays(-(([int]$spanStart.DayOfWeek + 6) % 7))
             $nz = @(@(for ($i = $days - 1; $i -ge 0; $i--) {
                 $v = [double](& $metricOf ($today.AddDays(-$i).ToString('yyyy-MM-dd')))
                 if ($v -gt 0) { $v }
@@ -4666,7 +4669,7 @@ function Render-Stats {
                     if ($recDay -eq $today.ToString('yyyy-MM-dd')) { $recText += ' · сегодня' }
                 } catch { $recDay = '' }
             }
-            $weeks = [int][math]::Ceiling($days / 7.0)
+            $weeks = [int][math]::Ceiling((($today - $startMon).TotalDays + 1) / 7.0)
             $cs = [int][math]::Min(22, [math]::Max(11, [math]::Floor(520 / [math]::Max($weeks, 1)) - 3))
             $lastMonth = -1
             $lvlT = @(0.28, 0.5, 0.75, 1.0)
@@ -4733,7 +4736,31 @@ function Render-Stats {
 "@)
 
         $actGrid = $daySection.FindName('ActGrid')
-        if ($useHeat) {
+        if ($calMode) {
+            $actGrid.HorizontalAlignment = 'Stretch'
+            for ($w = 0; $w -lt 7; $w++) {
+                $cdw = New-Object Windows.Controls.ColumnDefinition
+                $cdw.Width = New-Object Windows.GridLength (1, [Windows.GridUnitType]::Star)
+                [void]$actGrid.ColumnDefinitions.Add($cdw)
+            }
+            $rd0 = New-Object Windows.Controls.RowDefinition
+            $rd0.Height = New-Object Windows.GridLength 18
+            [void]$actGrid.RowDefinitions.Add($rd0)
+            for ($w = 0; $w -lt $weeks; $w++) {
+                $rdw = New-Object Windows.Controls.RowDefinition
+                $rdw.Height = New-Object Windows.GridLength 38
+                [void]$actGrid.RowDefinitions.Add($rdw)
+            }
+            $dowAll = @('Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс')
+            for ($w = 0; $w -lt 7; $w++) {
+                $dl = New-Object Windows.Controls.TextBlock
+                $dl.Text = $dowAll[$w]; $dl.FontSize = 10.5; $dl.Foreground = [Windows.Media.Brushes]::Gray
+                $dl.HorizontalAlignment = 'Center'; $dl.VerticalAlignment = 'Center'
+                [Windows.Controls.Grid]::SetRow($dl, 0)
+                [Windows.Controls.Grid]::SetColumn($dl, $w)
+                [void]$actGrid.Children.Add($dl)
+            }
+        } elseif ($useHeat) {
             $cd0 = New-Object Windows.Controls.ColumnDefinition
             $cd0.Width = [Windows.GridLength]::Auto
             [void]$actGrid.ColumnDefinitions.Add($cd0)
@@ -4781,7 +4808,7 @@ function Render-Stats {
             $dayCost = if ($dStat) { $dStat.Cost } else { 0.0 }
             $busy = $min -gt 0 -or $req -gt 0 -or $tok -gt 0
 
-            $h = if ($busy -and $maxMin -gt 0) { [math]::Max(4, 56 * $min / $maxMin) } elseif ($busy) { 4 } else { 2 }
+            $h = if ($busy -and $maxTokD -gt 0) { [math]::Max(4, 56 * $tok / $maxTokD) } elseif ($busy -and $maxMin -gt 0) { [math]::Max(4, 56 * $min / $maxMin) } elseif ($busy) { 4 } else { 2 }
             $color = if ($busy) { $accentColor } else { '#2A2A31' }
             if ($useHeat) {
                 $mv = [double](& $metricOf $k)
@@ -4837,6 +4864,12 @@ function Render-Stats {
                 $bar.Width = $cs; $bar.Height = $cs
                 $bar.CornerRadius = [Windows.CornerRadius]::new(3)
                 $bar.Margin = [Windows.Thickness]::new(0)
+                if ($calMode) {
+                    $bar.Width = [double]::NaN; $bar.Height = [double]::NaN
+                    $bar.HorizontalAlignment = 'Stretch'; $bar.VerticalAlignment = 'Stretch'
+                    $bar.CornerRadius = [Windows.CornerRadius]::new(6)
+                    $bar.Margin = [Windows.Thickness]::new(2)
+                }
                 $selBg.BorderBrush = [Windows.Media.Brushes]::WhiteSmoke
                 $selBg.BorderThickness = [Windows.Thickness]::new(1.5)
                 $selBg.Background = [Windows.Media.Brushes]::Transparent
@@ -4881,6 +4914,14 @@ function Render-Stats {
 
             [void]$cellGrid.Children.Add($selBg)
             [void]$cellGrid.Children.Add($bar)
+            if ($calMode) {
+                $dn = New-Object Windows.Controls.TextBlock
+                $dn.Text = if ($day.Day -eq 1) { $day.ToString('d MMM') } else { [string]$day.Day }
+                $dn.FontSize = 11.5; $dn.IsHitTestVisible = $false
+                $dn.HorizontalAlignment = 'Center'; $dn.VerticalAlignment = 'Center'
+                $dn.Foreground = if ($lvl -ge 3) { [Windows.Media.Brushes]::Black } else { [Windows.Media.Brushes]::Silver }
+                [void]$cellGrid.Children.Add($dn)
+            }
             $cell.Child = $cellGrid
             $cell.Add_MouseLeftButtonUp({
                 param($s, $e)
@@ -4893,9 +4934,14 @@ function Render-Stats {
             if ($useHeat) {
                 $dow = ([int]$day.DayOfWeek + 6) % 7
                 $col = [int][math]::Floor(($day - $startMon).TotalDays / 7)
-                [Windows.Controls.Grid]::SetRow($cell, $dow + 1)
-                [Windows.Controls.Grid]::SetColumn($cell, $col + 1)
-                if ($dow -eq 0 -and $day.Month -ne $lastMonth) {
+                if ($calMode) {
+                    [Windows.Controls.Grid]::SetRow($cell, $col + 1)
+                    [Windows.Controls.Grid]::SetColumn($cell, $dow)
+                } else {
+                    [Windows.Controls.Grid]::SetRow($cell, $dow + 1)
+                    [Windows.Controls.Grid]::SetColumn($cell, $col + 1)
+                }
+                if (-not $calMode -and ($dow -eq 0 -or $lastMonth -eq -1) -and $day.Month -ne $lastMonth) {
                     $lastMonth = $day.Month
                     if ($col -gt 0 -or $day.AddDays(14).Month -eq $day.Month) {
                         $ml = New-Object Windows.Controls.TextBlock
@@ -4957,9 +5003,19 @@ function Render-Stats {
             $rt = $daySection.FindName('RecordText')
             if ($recText) { $rt.Text = $recText } else { $rt.Visibility = 'Collapsed' }
             $hs = $daySection.FindName('HeatScroll')
-            $hs.Add_Loaded({ param($s, $e) $s.ScrollToRightEnd() })
+            if ($calMode) { $hs.HorizontalScrollBarVisibility = 'Disabled'; $hs.VerticalScrollBarVisibility = 'Auto'; $hs.MaxHeight = 264 }
+            $hs.Add_Loaded({ param($s, $e) $s.ScrollToRightEnd(); $s.ScrollToBottom() })
             $hs.Add_PreviewMouseWheel({
                 param($s, $e)
+                if ($s.ScrollableHeight -gt 0) {
+                    $atTop = ($s.VerticalOffset -le 0 -and $e.Delta -gt 0)
+                    $atBot = ($s.VerticalOffset -ge $s.ScrollableHeight -and $e.Delta -lt 0)
+                    if (-not ($atTop -or $atBot)) {
+                        $s.ScrollToVerticalOffset($s.VerticalOffset - $e.Delta / 2.5)
+                        $e.Handled = $true
+                        return
+                    }
+                }
                 $e.Handled = $true
                 $ev = New-Object Windows.Input.MouseWheelEventArgs ($e.MouseDevice, $e.Timestamp, $e.Delta)
                 $ev.RoutedEvent = [Windows.UIElement]::MouseWheelEvent
@@ -4976,6 +5032,7 @@ function Render-Stats {
             DetailSub    = $daySection.FindName('DayDetailSub')
             DetailAccs   = $daySection.FindName('DayDetailAccs')
         }
+        if ($script:StatsPeriod -eq 'today') { $script:StatsSelectedDay = $today.ToString('yyyy-MM-dd') }
         Update-SelectedStatsDay
         [void]$StatsBody.Children.Add($daySection)
     }
