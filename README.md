@@ -20,9 +20,9 @@
 </p>
 
 <details>
-  <summary>Настройки хаба (выбор отслеживаемых сервисов)</summary>
+  <summary>Настройки хаба (сервисы, акцентные темы, обновления)</summary>
   <p align="center">
-    <img src="docs/screenshot-hub-settings.png" width="415" alt="Настройки хаба — отслеживаемые сервисы">
+    <img src="docs/screenshot-hub-settings.png" width="415" alt="Настройки хаба — отслеживаемые сервисы, темы и обновления">
   </p>
 </details>
 
