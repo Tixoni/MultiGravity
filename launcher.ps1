@@ -1,4 +1,4 @@
-﻿﻿#requires -version 5.1
+﻿#requires -version 5.1
 # MultiGravity: лаунчер нескольких аккаунтов Antigravity поверх pgrav (ParaGravity).
 # Статусы читаются напрямую (папки профилей + процессы), pgrav вызывается только для действий.
 param([string]$Snapshot, [string]$SnapshotView, [switch]$Restart)
@@ -133,7 +133,7 @@ $script:UpdateApplyPS    = $null
 $script:UpdateApplyAsync = $null
 $script:UpdateApplying   = $false
 
-$Palette = @('#8AA4FF', '#F59E6B', '#5FD3A5', '#E57FD0', '#F2C94C', '#6FC3F7', '#B48CFF', '#FF8A8A')
+$Palette = @('#5AA9FA', '#22BC88', '#EABA34', '#ACB1F3', '#8E59C5', '#E08161', '#19C58D', '#7DC0FF')
 
 # --- XAML ---------------------------------------------------------------------
 $WindowXaml = @'
@@ -142,13 +142,13 @@ $WindowXaml = @'
         Title="__TITLE__" Width="495" Height="640" MinHeight="440"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#ECECEE"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#D7D4CD"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
     <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <Style x:Key="BtnBase" TargetType="Button">
-      <Setter Property="Foreground" Value="#ECECEE"/>
+      <Setter Property="Foreground" Value="#D7D4CD"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -175,16 +175,16 @@ $WindowXaml = @'
     </Style>
     <Style x:Key="GhostBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}"/>
     <Style x:Key="SoftBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}">
-      <Setter Property="Background" Value="#26262C"/>
+      <Setter Property="Background" Value="#2A2925"/>
     </Style>
     <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}">
-      <Setter Property="Background" Value="#8AA4FF"/>
-      <Setter Property="Foreground" Value="#0F1220"/>
+      <Setter Property="Background" Value="#5AA9FA"/>
+      <Setter Property="Foreground" Value="#141414"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
     <Style x:Key="DangerBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}">
-      <Setter Property="Background" Value="#FF6B6B"/>
-      <Setter Property="Foreground" Value="#1A0B0B"/>
+      <Setter Property="Background" Value="#5AA9FA"/>
+      <Setter Property="Foreground" Value="#141414"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
     <Style x:Key="IconBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}">
@@ -193,20 +193,20 @@ $WindowXaml = @'
       <Setter Property="Padding" Value="0"/>
       <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Foreground" Value="#9A9AA2"/>
+      <Setter Property="Foreground" Value="#A2A19C"/>
     </Style>
 
     <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="#1B1B1F"/>
-      <Setter Property="BorderBrush" Value="#25252B"/>
+      <Setter Property="Background" Value="#181816"/>
+      <Setter Property="BorderBrush" Value="#292927"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CornerRadius" Value="12"/>
       <Setter Property="Padding" Value="12,10"/>
       <Setter Property="Margin" Value="0,0,0,8"/>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter Property="Background" Value="#202025"/>
-          <Setter Property="BorderBrush" Value="#31313A"/>
+          <Setter Property="Background" Value="#21211F"/>
+          <Setter Property="BorderBrush" Value="#3A3934"/>
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -217,23 +217,23 @@ $WindowXaml = @'
       <Setter Property="Cursor" Value="Hand"/>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter Property="Background" Value="#25252E"/>
+          <Setter Property="Background" Value="#2A2925"/>
         </Trigger>
       </Style.Triggers>
     </Style>
 
     <Style x:Key="Input" TargetType="TextBox">
-      <Setter Property="Foreground" Value="#ECECEE"/>
-      <Setter Property="CaretBrush" Value="#ECECEE"/>
-      <Setter Property="SelectionBrush" Value="#8AA4FF"/>
+      <Setter Property="Foreground" Value="#D7D4CD"/>
+      <Setter Property="CaretBrush" Value="#D7D4CD"/>
+      <Setter Property="SelectionBrush" Value="#5AA9FA"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TextBox">
-            <Border x:Name="Bd" Background="#141417" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="8" Padding="8,7">
+            <Border x:Name="Bd" Background="#141414" BorderBrush="#292927" BorderThickness="1" CornerRadius="8" Padding="8,7">
               <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="#5AA9FA"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -241,21 +241,21 @@ $WindowXaml = @'
     </Style>
 
     <Style x:Key="Chip" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#C9C9CF"/>
+      <Setter Property="Foreground" Value="#D7D4CD"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Margin" Value="0,0,6,6"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="#212126" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="8" Padding="11,6">
+            <Border x:Name="Bd" Background="#21211F" BorderBrush="#292927" BorderThickness="1" CornerRadius="8" Padding="11,6">
               <ContentPresenter/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#28282E"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2A2925"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#222842"/>
-                <Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/>
+                <Setter TargetName="Bd" Property="Background" Value="#1B2B3C"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#5AA9FA"/>
                 <Setter Property="Foreground" Value="#FFFFFF"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
@@ -266,7 +266,7 @@ $WindowXaml = @'
     </Style>
 
     <Style x:Key="ProviderTab" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#8E8E96"/>
+      <Setter Property="Foreground" Value="#A2A19C"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -281,12 +281,12 @@ $WindowXaml = @'
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#24242C"/>
-                <Setter Property="Foreground" Value="#D4D4DC"/>
+                <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
+                <Setter Property="Foreground" Value="#D7D4CD"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#262836"/>
-                <Setter TargetName="Bd" Property="BorderBrush" Value="#3A3F56"/>
+                <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#2B4866"/>
                 <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                 <Setter Property="Foreground" Value="#FFFFFF"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
@@ -298,15 +298,15 @@ $WindowXaml = @'
     </Style>
 
     <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Foreground" Value="#C9C9CF"/>
+      <Setter Property="Foreground" Value="#D7D4CD"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <StackPanel Orientation="Horizontal" Background="Transparent">
-              <Border x:Name="Track" Width="34" Height="20" CornerRadius="10" Background="#2E2E35">
-                <Ellipse x:Name="Knob" Width="14" Height="14" Fill="#A0A0A8" HorizontalAlignment="Left" Margin="3,0,0,0"/>
+              <Border x:Name="Track" Width="34" Height="20" CornerRadius="10" Background="#292927">
+                <Ellipse x:Name="Knob" Width="14" Height="14" Fill="#A2A19C" HorizontalAlignment="Left" Margin="3,0,0,0"/>
               </Border>
               <ContentPresenter x:Name="Cp" Margin="10,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
@@ -315,8 +315,8 @@ $WindowXaml = @'
                 <Setter TargetName="Cp" Property="Visibility" Value="Collapsed"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#8AA4FF"/>
-                <Setter TargetName="Knob" Property="Fill" Value="#0F1220"/>
+                <Setter TargetName="Track" Property="Background" Value="#5AA9FA"/>
+                <Setter TargetName="Knob" Property="Fill" Value="#141414"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
               </Trigger>
@@ -327,7 +327,7 @@ $WindowXaml = @'
     </Style>
 
     <Style x:Key="ServiceCheck" TargetType="CheckBox">
-      <Setter Property="Foreground" Value="#9A9AA2"/>
+      <Setter Property="Foreground" Value="#A2A19C"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Margin" Value="0,0,8,4"/>
       <Setter Property="FontSize" Value="12"/>
@@ -335,25 +335,25 @@ $WindowXaml = @'
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="Bd" Background="#1B1B20" BorderBrush="#2C2C34" BorderThickness="1" CornerRadius="8" Padding="9,5">
+            <Border x:Name="Bd" Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="8" Padding="9,5">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Border x:Name="Box" Width="14" Height="14" CornerRadius="4" Background="#141418" BorderBrush="#464652" BorderThickness="1" Margin="0,0,7,0" VerticalAlignment="Center">
-                  <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" FontWeight="Bold" Foreground="#0F1220" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <Border x:Name="Box" Width="14" Height="14" CornerRadius="4" Background="#141414" BorderBrush="#5A5955" BorderThickness="1" Margin="0,0,7,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" FontWeight="Bold" Foreground="#141414" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                 </Border>
                 <ContentPresenter VerticalAlignment="Center"/>
               </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#23232A"/>
+                <Setter TargetName="Bd" Property="Background" Value="#21211F"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#21222B"/>
+                <Setter TargetName="Bd" Property="Background" Value="#21211F"/>
                 <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Setter TargetName="Box" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Setter TargetName="Box" Property="BorderBrush" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
-                <Setter Property="Foreground" Value="#F2F2F6"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -368,7 +368,7 @@ $WindowXaml = @'
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ContextMenu">
-            <Border Background="#1F1F24" BorderBrush="#34343C" BorderThickness="1" CornerRadius="10" Padding="4">
+            <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="4">
               <StackPanel IsItemsHost="True"/>
             </Border>
           </ControlTemplate>
@@ -377,7 +377,7 @@ $WindowXaml = @'
     </Style>
     <Style x:Key="MenuItemStyle" TargetType="MenuItem">
       <Setter Property="OverridesDefaultStyle" Value="True"/>
-      <Setter Property="Foreground" Value="#E8E8EB"/>
+      <Setter Property="Foreground" Value="#D7D4CD"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -390,7 +390,7 @@ $WindowXaml = @'
               </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2C2C33"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Bd" Property="Background" Value="#2A2925"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -399,9 +399,9 @@ $WindowXaml = @'
     </Style>
 
     <Style TargetType="ToolTip">
-      <Setter Property="Background" Value="#26262C"/>
-      <Setter Property="Foreground" Value="#ECECEE"/>
-      <Setter Property="BorderBrush" Value="#36363E"/>
+      <Setter Property="Background" Value="#2A2925"/>
+      <Setter Property="Foreground" Value="#D7D4CD"/>
+      <Setter Property="BorderBrush" Value="#292927"/>
       <Setter Property="Padding" Value="8,4"/>
       <Setter Property="FontSize" Value="12"/>
     </Style>
@@ -416,7 +416,7 @@ $WindowXaml = @'
               <Track.Thumb>
                 <Thumb Cursor="Hand">
                   <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb"><Border Background="#3A3A42" CornerRadius="3"/></ControlTemplate>
+                    <ControlTemplate TargetType="Thumb"><Border Background="#2A2927" CornerRadius="3"/></ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
               </Track.Thumb>
@@ -434,7 +434,7 @@ $WindowXaml = @'
           <Setter Property="Template">
             <Setter.Value>
               <ControlTemplate TargetType="ScrollBar">
-                <Border Background="#23232A" CornerRadius="4">
+                <Border Background="#21211F" CornerRadius="4">
                   <Track x:Name="PART_Track" IsDirectionReversed="False">
                     <Track.DecreaseRepeatButton>
                       <RepeatButton Command="ScrollBar.PageLeftCommand" Focusable="False" Opacity="0"/>
@@ -446,10 +446,10 @@ $WindowXaml = @'
                       <Thumb Cursor="Hand">
                         <Thumb.Template>
                           <ControlTemplate TargetType="Thumb">
-                            <Border x:Name="Th" Background="#4C4C5A" CornerRadius="4"/>
+                            <Border x:Name="Th" Background="#1B2B3C" CornerRadius="4"/>
                             <ControlTemplate.Triggers>
-                              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Th" Property="Background" Value="#68687A"/></Trigger>
-                              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Th" Property="Background" Value="#8AA4FF"/></Trigger>
+                              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Th" Property="Background" Value="#3D85D6"/></Trigger>
+                              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Th" Property="Background" Value="#5AA9FA"/></Trigger>
                             </ControlTemplate.Triggers>
                           </ControlTemplate>
                         </Thumb.Template>
@@ -466,11 +466,11 @@ $WindowXaml = @'
   </Window.Resources>
 
   <Grid Margin="16">
-    <Border CornerRadius="16" Background="#141417">
+    <Border CornerRadius="16" Background="#141414">
       <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="0" Opacity="0.6" Color="#000000"/></Border.Effect>
     </Border>
 
-    <Border x:Name="Root" CornerRadius="16" Background="#141417" BorderBrush="#26262C" BorderThickness="1" ClipToBounds="True">
+    <Border x:Name="Root" CornerRadius="16" Background="#141414" BorderBrush="#2A2925" BorderThickness="1" ClipToBounds="True">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
@@ -486,12 +486,12 @@ $WindowXaml = @'
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
-          <Border Width="34" Height="34" CornerRadius="10" Background="#1E1E23" BorderBrush="#2A2A31" BorderThickness="1" VerticalAlignment="Center">
+          <Border Width="34" Height="34" CornerRadius="10" Background="#181816" BorderBrush="#2A2927" BorderThickness="1" VerticalAlignment="Center">
             <Image x:Name="Logo" Margin="6"/>
           </Border>
           <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
             <TextBlock Text="MultiGravity" FontSize="15" FontWeight="SemiBold"/>
-            <TextBlock x:Name="Subtitle" Text="Аккаунты" FontSize="12" Foreground="#8E8E96" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Subtitle" Text="Аккаунты" FontSize="12" Foreground="#A2A19C" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <Button x:Name="BtnMin" Style="{StaticResource IconBtn}" Content="&#xE921;" ToolTip="Свернуть"/>
@@ -502,19 +502,19 @@ $WindowXaml = @'
         <!-- Панель переключения сервисов и баннер обновлений -->
         <StackPanel Grid.Row="1">
           <Border x:Name="ProviderBar" Margin="14,0,14,8">
-            <Border x:Name="ProviderSwitch" CornerRadius="10" Background="#18181D" BorderBrush="#26262E" BorderThickness="1" Padding="3" HorizontalAlignment="Left">
+            <Border x:Name="ProviderSwitch" CornerRadius="10" Background="#181816" BorderBrush="#292927" BorderThickness="1" Padding="3" HorizontalAlignment="Left">
               <WrapPanel Orientation="Horizontal">
                 <RadioButton x:Name="TabGemini" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Gemini" IsChecked="True" Margin="0,0,2,0" ToolTip="Аккаунты Antigravity / Gemini (Ctrl+1)">
-                  <RadioButton.Tag><SolidColorBrush Color="#8AA4FF"/></RadioButton.Tag>
+                  <RadioButton.Tag><SolidColorBrush Color="#5AA9FA"/></RadioButton.Tag>
                 </RadioButton>
                 <RadioButton x:Name="TabCodex" GroupName="provider" Style="{StaticResource ProviderTab}" Content="Codex" ToolTip="Окружения Codex Desktop (Ctrl+2)">
-                  <RadioButton.Tag><SolidColorBrush Color="#5FD3A5"/></RadioButton.Tag>
+                  <RadioButton.Tag><SolidColorBrush Color="#22BC88"/></RadioButton.Tag>
                 </RadioButton>
               </WrapPanel>
             </Border>
           </Border>
           <Border x:Name="UpdateBanner" Visibility="Collapsed" Margin="14,0,14,8" CornerRadius="10"
-                  Background="#192136" BorderBrush="#334575" BorderThickness="1" Padding="10,7">
+                  Background="#181816" BorderBrush="#1B2B3C" BorderThickness="1" Padding="10,7">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
@@ -522,10 +522,10 @@ $WindowXaml = @'
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#8AA4FF" VerticalAlignment="Center" Margin="0,0,9,0"/>
+              <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="13" Foreground="#5AA9FA" VerticalAlignment="Center" Margin="0,0,9,0"/>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
-                <TextBlock x:Name="UpdateBannerTitle" Text="Доступно обновление" FontSize="12.5" FontWeight="SemiBold" Foreground="#EFF2FF" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="UpdateBannerSub" Text="" FontSize="11" Foreground="#9AA7CC" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="UpdateBannerTitle" Text="Доступно обновление" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="UpdateBannerSub" Text="" FontSize="11" Foreground="#A2A19C" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
               <Button x:Name="UpdateBannerBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="Обновить" Padding="10,4" FontSize="12" VerticalAlignment="Center"/>
               <Button x:Name="UpdateBannerClose" Grid.Column="3" Style="{StaticResource IconBtn}" Width="24" Height="24" FontSize="10" Content="&#xE8BB;" Margin="4,0,0,0" ToolTip="Скрыть до следующего запуска"/>
@@ -535,7 +535,7 @@ $WindowXaml = @'
 
         <!-- Полоса прогресса обновления (главный экран) -->
         <Border x:Name="MainProgressWrap" Grid.Row="2" Height="2" Margin="16,0,16,0" VerticalAlignment="Top"
-                CornerRadius="1" Background="#1D1D24" ClipToBounds="True" Visibility="Collapsed" Panel.ZIndex="10">
+                CornerRadius="1" Background="#181816" ClipToBounds="True" Visibility="Collapsed" Panel.ZIndex="10">
           <Border x:Name="MainProgressPill" Width="150" Height="2" CornerRadius="1" HorizontalAlignment="Left">
             <Border.RenderTransform>
               <TranslateTransform x:Name="MainProgressTrans" X="-160"/>
@@ -549,7 +549,7 @@ $WindowXaml = @'
         </ScrollViewer>
 
         <!-- Низ -->
-        <Border Grid.Row="3" BorderBrush="#202026" BorderThickness="0,1,0,0" Padding="14,10,10,14">
+        <Border Grid.Row="3" BorderBrush="#232323" BorderThickness="0,1,0,0" Padding="14,10,10,14">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
@@ -570,12 +570,12 @@ $WindowXaml = @'
               <Button x:Name="BtnSettings" Style="{StaticResource IconBtn}" ToolTip="Настройки">
                 <Grid Width="32" Height="32">
                   <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  <Ellipse x:Name="BtnSettingsDot" Width="6" Height="6" Fill="#8AA4FF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0" Visibility="Collapsed"/>
+                  <Ellipse x:Name="BtnSettingsDot" Width="6" Height="6" Fill="#5AA9FA" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0" Visibility="Collapsed"/>
                 </Grid>
               </Button>
               <Button x:Name="BtnRefresh" Style="{StaticResource IconBtn}" ToolTip="Обновить">
                 <Grid Width="32" Height="32">
-                  <Border x:Name="BtnRefreshRing" CornerRadius="8" Background="#1E2744" BorderBrush="#8AA4FF" BorderThickness="1" Opacity="0"/>
+                  <Border x:Name="BtnRefreshRing" CornerRadius="8" Background="#1B2B3C" BorderBrush="#5AA9FA" BorderThickness="1" Opacity="0"/>
                   <TextBlock x:Name="BtnRefreshIcon" Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="12"
                              HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                     <TextBlock.RenderTransform>
@@ -593,12 +593,12 @@ $WindowXaml = @'
 
         <!-- Уведомление -->
         <Border x:Name="Toast" Grid.RowSpan="4" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,64"
-                Background="#25252B" BorderBrush="#34343C" BorderThickness="1" CornerRadius="10" Padding="12,8" Visibility="Collapsed">
+                Background="#292927" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,8" Visibility="Collapsed">
           <TextBlock x:Name="ToastText" TextWrapping="Wrap" MaxWidth="360" FontSize="12.5"/>
         </Border>
 
         <!-- Статистика аккаунта -->
-        <Border x:Name="StatsOverlay" Grid.RowSpan="4" Background="#141417" CornerRadius="16" Visibility="Collapsed">
+        <Border x:Name="StatsOverlay" Grid.RowSpan="4" Background="#141414" CornerRadius="16" Visibility="Collapsed">
           <Grid Margin="16,14,8,12">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/>
@@ -614,11 +614,11 @@ $WindowXaml = @'
               <Button x:Name="StatsBack" Style="{StaticResource IconBtn}" Content="&#xE72B;" ToolTip="Назад (Esc)" VerticalAlignment="Top"/>
               <StackPanel Grid.Column="1" Margin="8,2,0,0">
                 <TextBlock x:Name="StatsTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                <TextBlock x:Name="StatsSub" FontSize="12" Foreground="#8E8E96" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="StatsSub" FontSize="12" Foreground="#A2A19C" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
               <Button x:Name="StatsRefresh" Grid.Column="2" Style="{StaticResource IconBtn}" ToolTip="Пересчитать" VerticalAlignment="Top" Margin="0,0,2,0">
                 <Grid Width="32" Height="32">
-                  <Border x:Name="StatsRefreshRing" CornerRadius="8" Background="#1E2744" BorderBrush="#8AA4FF" BorderThickness="1" Opacity="0"/>
+                  <Border x:Name="StatsRefreshRing" CornerRadius="8" Background="#1B2B3C" BorderBrush="#5AA9FA" BorderThickness="1" Opacity="0"/>
                   <TextBlock x:Name="StatsRefreshIcon" Text="&#xE72C;" FontFamily="{StaticResource Icons}" FontSize="12"
                              HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                     <TextBlock.RenderTransform>
@@ -640,15 +640,15 @@ $WindowXaml = @'
               </WrapPanel>
               <WrapPanel x:Name="StatsServicesRow" Orientation="Horizontal" Margin="0,2,0,2" Visibility="Collapsed">
                 <CheckBox x:Name="SvcGemini" Style="{StaticResource ServiceCheck}" Content="Gemini" IsChecked="True" ToolTip="Учитывать аккаунты Antigravity / Gemini">
-                  <CheckBox.Tag><SolidColorBrush Color="#8AA4FF"/></CheckBox.Tag>
+                  <CheckBox.Tag><SolidColorBrush Color="#5AA9FA"/></CheckBox.Tag>
                 </CheckBox>
                 <CheckBox x:Name="SvcCodex" Style="{StaticResource ServiceCheck}" Content="Codex (GPT)" IsChecked="True" ToolTip="Учитывать окружения Codex / GPT">
-                  <CheckBox.Tag><SolidColorBrush Color="#5FD3A5"/></CheckBox.Tag>
+                  <CheckBox.Tag><SolidColorBrush Color="#22BC88"/></CheckBox.Tag>
                 </CheckBox>
               </WrapPanel>
             </StackPanel>
             <Border x:Name="StatsProgressWrap" Grid.Row="2" Height="2" Margin="2,0,10,0" VerticalAlignment="Top"
-                    CornerRadius="1" Background="#1D1D24" ClipToBounds="True" Visibility="Collapsed" Panel.ZIndex="10">
+                    CornerRadius="1" Background="#181816" ClipToBounds="True" Visibility="Collapsed" Panel.ZIndex="10">
               <Border x:Name="StatsProgressPill" Width="150" Height="2" CornerRadius="1" HorizontalAlignment="Left">
                 <Border.RenderTransform>
                   <TranslateTransform x:Name="StatsProgressTrans" X="-160"/>
@@ -662,31 +662,31 @@ $WindowXaml = @'
         </Border>
 
         <!-- Новый аккаунт -->
-        <Border x:Name="CreateOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="CreateOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <TextBlock Text="Новый аккаунт" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock Text="Отдельный профиль Antigravity со своим входом в Google." Foreground="#8E8E96" TextWrapping="Wrap" Margin="0,4,0,14"/>
+              <TextBlock Text="Отдельный профиль Antigravity со своим входом в Google." Foreground="#A2A19C" TextWrapping="Wrap" Margin="0,4,0,14"/>
 
-              <TextBlock Text="Имя профиля" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,5"/>
+              <TextBlock Text="Имя профиля" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,5"/>
               <TextBox x:Name="NewName" Style="{StaticResource Input}"/>
-              <TextBlock Text="латиница, цифры, точка, _ и -" FontSize="11" Foreground="#64646C" Margin="0,4,0,10"/>
+              <TextBlock Text="латиница, цифры, точка, _ и -" FontSize="11" Foreground="#5A5955" Margin="0,4,0,10"/>
 
-              <TextBlock Text="Подпись, например почта аккаунта" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,5"/>
+              <TextBlock Text="Подпись, например почта аккаунта" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,5"/>
               <TextBox x:Name="NewDesc" Style="{StaticResource Input}" Margin="0,0,0,12"/>
 
-              <TextBlock Text="Настройки редактора" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,6"/>
+              <TextBlock Text="Настройки редактора" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,6"/>
               <WrapPanel>
                 <RadioButton x:Name="ModeClean" GroupName="mode" Style="{StaticResource Chip}" Content="Чистые" IsChecked="True"/>
                 <RadioButton x:Name="ModeInherit" GroupName="mode" Style="{StaticResource Chip}" Content="Как в основном"/>
                 <RadioButton x:Name="ModeClone" GroupName="mode" Style="{StaticResource Chip}" Content="Копия профиля"/>
               </WrapPanel>
               <WrapPanel x:Name="ClonePanel" Visibility="Collapsed" Margin="0,2,0,0"/>
-              <TextBlock Text="Токены и вход никогда не копируются." FontSize="11" Foreground="#64646C" Margin="0,2,0,0"/>
+              <TextBlock Text="Токены и вход никогда не копируются." FontSize="11" Foreground="#5A5955" Margin="0,2,0,0"/>
 
               <CheckBox x:Name="NewLaunch" Style="{StaticResource Switch}" Content="Запустить сразу" IsChecked="True" Margin="0,14,0,0"/>
 
-              <TextBlock x:Name="NewError" Foreground="#FF8A8A" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+              <TextBlock x:Name="NewError" Foreground="#E08161" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
 
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                 <Button x:Name="NewCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
@@ -697,11 +697,11 @@ $WindowXaml = @'
         </Border>
 
         <!-- Диалог: подтверждение / ввод -->
-        <Border x:Name="DialogOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="DialogOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <TextBlock x:Name="DialogTitle" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock x:Name="DialogText" Foreground="#A6A6AE" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              <TextBlock x:Name="DialogText" Foreground="#A2A19C" TextWrapping="Wrap" Margin="0,6,0,0"/>
               <TextBox x:Name="DialogInput" Style="{StaticResource Input}" Margin="0,12,0,0" Visibility="Collapsed"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
                 <Button x:Name="DialogCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
@@ -712,8 +712,8 @@ $WindowXaml = @'
         </Border>
 
         <!-- Настройки аккаунта -->
-        <Border x:Name="AccountOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="AccountOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <Grid>
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -734,19 +734,19 @@ $WindowXaml = @'
 
               <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                  <TextBlock Text="Цвет иконки" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,6"/>
+                  <TextBlock Text="Цвет иконки" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,6"/>
                   <WrapPanel x:Name="AccColorsPanel" Margin="0,0,0,8"/>
 
-                  <TextBlock Text="Ярлыки" Foreground="#8E8E96" FontSize="12" Margin="0,4,0,6"/>
+                  <TextBlock Text="Ярлыки" Foreground="#A2A19C" FontSize="12" Margin="0,4,0,6"/>
                   <WrapPanel x:Name="AccTagsPanel" Background="Transparent" Margin="0,0,0,4"/>
-                  <Border x:Name="AccTagEditor" Visibility="Collapsed" Background="#16161B" BorderBrush="#2C2C36" BorderThickness="1" CornerRadius="9" Padding="10,8,10,4" Margin="0,0,0,8">
+                  <Border x:Name="AccTagEditor" Visibility="Collapsed" Background="#141414" BorderBrush="#292927" BorderThickness="1" CornerRadius="9" Padding="10,8,10,4" Margin="0,0,0,8">
                     <StackPanel>
                       <Grid Margin="0,0,0,7">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition Width="*"/>
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="AccTagEditorTitle" FontSize="11.5" Foreground="#B4B4BE" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="AccTagEditorTitle" FontSize="11.5" Foreground="#D7D4CD" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                           <Button x:Name="AccTagMoveLeft" Style="{StaticResource IconBtn}" Width="24" Height="22" FontSize="10" Content="&#xE76B;" ToolTip="Сдвинуть левее"/>
                           <Button x:Name="AccTagMoveRight" Style="{StaticResource IconBtn}" Width="24" Height="22" FontSize="10" Content="&#xE76C;" Margin="2,0,0,0" ToolTip="Сдвинуть правее"/>
@@ -764,10 +764,10 @@ $WindowXaml = @'
                     <TextBox x:Name="AccBadgeInput" Style="{StaticResource Input}"/>
                     <Button x:Name="AccBadgeAdd" Grid.Column="1" Style="{StaticResource SoftBtn}" Content="+" Width="36" Padding="0" Margin="6,0,0,0" FontSize="16" FontWeight="SemiBold" ToolTip="Добавить ярлык"/>
                   </Grid>
-                  <TextBlock Text="Перетаскивайте ярлыки, чтобы менять порядок. Нажмите на ярлык для выбора цвета, × — удалить." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="0,4,0,14"/>
+                  <TextBlock Text="Перетаскивайте ярлыки, чтобы менять порядок. Нажмите на ярлык для выбора цвета, × — удалить." FontSize="11" Foreground="#5A5955" TextWrapping="Wrap" Margin="0,4,0,14"/>
 
                   <StackPanel x:Name="AccQuotasSection">
-                    <TextBlock Text="Панель лимитов" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+                    <TextBlock Text="Панель лимитов" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,8"/>
                     <StackPanel x:Name="AccQuotasGemini">
                       <CheckBox x:Name="QOptG5h" Style="{StaticResource Switch}" Content="5-часовой лимит · Google (Gemini)" Margin="0,0,0,8"/>
                       <CheckBox x:Name="QOptGWeek" Style="{StaticResource Switch}" Content="Недельный лимит · Google (Gemini)" Margin="0,0,0,8"/>
@@ -791,12 +791,12 @@ $WindowXaml = @'
         </Border>
 
         <!-- Codex: подключить существующее или создать новое окружение -->
-        <Border x:Name="CodexOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="CodexOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="520">
               <StackPanel>
                 <TextBlock Text="Окружение Codex" FontSize="16" FontWeight="SemiBold"/>
-                <TextBlock Text="Подключите уже готовый профиль (CODEX_HOME с auth.json) без повторного входа или создайте новый." Foreground="#8E8E96" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                <TextBlock Text="Подключите уже готовый профиль (CODEX_HOME с auth.json) без повторного входа или создайте новый." Foreground="#A2A19C" TextWrapping="Wrap" Margin="0,4,0,12"/>
 
                 <WrapPanel Margin="0,0,0,6">
                   <RadioButton x:Name="CodexModeConnect" GroupName="codexmode" Style="{StaticResource Chip}" Content="Подключить готовое" IsChecked="True"/>
@@ -804,7 +804,7 @@ $WindowXaml = @'
                 </WrapPanel>
 
                 <StackPanel x:Name="CodexConnectFields">
-                  <TextBlock Text="Папка окружения (CODEX_HOME или папка профиля)" Foreground="#8E8E96" FontSize="12" Margin="0,4,0,5"/>
+                  <TextBlock Text="Папка окружения (CODEX_HOME или папка профиля)" Foreground="#A2A19C" FontSize="12" Margin="0,4,0,5"/>
                   <Grid>
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
@@ -813,11 +813,11 @@ $WindowXaml = @'
                     <TextBox x:Name="CodexPathInput" Style="{StaticResource Input}"/>
                     <Button x:Name="CodexBrowseBtn" Grid.Column="1" Style="{StaticResource SoftBtn}" Content="Обзор…" Margin="6,0,0,0" Padding="12,7"/>
                   </Grid>
-                  <Border x:Name="CodexDetectBox" CornerRadius="8" Background="#16221E" BorderBrush="#29483D" BorderThickness="1" Padding="10,7" Margin="0,8,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="CodexDetectText" FontSize="11.5" Foreground="#8DE2BF" TextWrapping="Wrap"/>
+                  <Border x:Name="CodexDetectBox" CornerRadius="8" Background="#11372A" BorderBrush="#0CA370" BorderThickness="1" Padding="10,7" Margin="0,8,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="CodexDetectText" FontSize="11.5" Foreground="#19C58D" TextWrapping="Wrap"/>
                   </Border>
 
-                  <TextBlock Text="Папка данных окна (--user-data-dir, необязательно)" Foreground="#8E8E96" FontSize="12" Margin="0,10,0,5"/>
+                  <TextBlock Text="Папка данных окна (--user-data-dir, необязательно)" Foreground="#A2A19C" FontSize="12" Margin="0,10,0,5"/>
                   <Grid>
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
@@ -826,19 +826,19 @@ $WindowXaml = @'
                     <TextBox x:Name="CodexUserDataInput" Style="{StaticResource Input}"/>
                     <Button x:Name="CodexUserDataBrowseBtn" Grid.Column="1" Style="{StaticResource SoftBtn}" Content="Обзор…" Margin="6,0,0,0" Padding="12,7"/>
                   </Grid>
-                  <TextBlock Text="Если оставить пустым, создастся отдельная папка окна — auth.json останется нетронутым." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                  <TextBlock Text="Если оставить пустым, создастся отдельная папка окна — auth.json останется нетронутым." FontSize="11" Foreground="#5A5955" TextWrapping="Wrap" Margin="0,4,0,8"/>
                 </StackPanel>
 
-                <TextBlock Text="Имя окружения" Foreground="#8E8E96" FontSize="12" Margin="0,4,0,5"/>
+                <TextBlock Text="Имя окружения" Foreground="#A2A19C" FontSize="12" Margin="0,4,0,5"/>
                 <TextBox x:Name="CodexNameInput" Style="{StaticResource Input}"/>
-                <TextBlock Text="латиница, цифры, точка, _ и -" FontSize="11" Foreground="#64646C" Margin="0,4,0,10"/>
+                <TextBlock Text="латиница, цифры, точка, _ и -" FontSize="11" Foreground="#5A5955" Margin="0,4,0,10"/>
 
-                <TextBlock Text="Подпись (необязательно)" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,5"/>
+                <TextBlock Text="Подпись (необязательно)" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,5"/>
                 <TextBox x:Name="CodexDescInput" Style="{StaticResource Input}" Margin="0,0,0,12"/>
 
                 <CheckBox x:Name="CodexLaunchCheck" Style="{StaticResource Switch}" Content="Запустить сразу" IsChecked="False"/>
 
-                <TextBlock x:Name="CodexError" Foreground="#FF8A8A" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="CodexError" Foreground="#E08161" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                   <Button x:Name="CodexCancel" Style="{StaticResource GhostBtn}" Content="Отмена" Margin="0,0,8,0"/>
@@ -850,8 +850,8 @@ $WindowXaml = @'
         </Border>
 
         <!-- Настройки хаба -->
-        <Border x:Name="AppSettingsOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="AppSettingsOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <Grid>
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -864,36 +864,36 @@ $WindowXaml = @'
                   <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Width="32" Height="32" CornerRadius="9" Background="#23232B" BorderBrush="#33333E" BorderThickness="1" Margin="0,0,10,0" VerticalAlignment="Center">
-                  <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13.5" Foreground="#C9C9CF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Border Width="32" Height="32" CornerRadius="9" Background="#2A2925" BorderBrush="#292927" BorderThickness="1" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="13.5" Foreground="#D7D4CD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <TextBlock Text="Настройки" FontSize="16" FontWeight="SemiBold"/>
-                  <TextBlock x:Name="AppSettingsVerText" Text="Параметры хаба" FontSize="11.5" Foreground="#8E8E96" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="AppSettingsVerText" Text="Параметры хаба" FontSize="11.5" Foreground="#A2A19C" Margin="0,1,0,0"/>
                 </StackPanel>
               </Grid>
 
               <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                  <TextBlock Text="Отслеживаемые сервисы" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+                  <TextBlock Text="Отслеживаемые сервисы" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,8"/>
 
-                  <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                  <Border Background="#141414" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
                     <Grid>
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <Ellipse Width="8" Height="8" Fill="#8AA4FF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      <Ellipse Width="8" Height="8" Fill="#5AA9FA" VerticalAlignment="Center" Margin="0,0,10,0"/>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
                         <TextBlock Text="Gemini" FontSize="13.5" FontWeight="SemiBold"/>
-                        <TextBlock Text="Аккаунты и профили Antigravity" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                        <TextBlock Text="Аккаунты и профили Antigravity" FontSize="11.5" Foreground="#7C7C74" Margin="0,1,0,0"/>
                       </StackPanel>
                       <CheckBox x:Name="AppSvcGemini" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
                     </Grid>
                   </Border>
 
-                  <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,6">
+                  <Border Background="#141414" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,6">
                     <StackPanel>
                       <Grid>
                         <Grid.ColumnDefinitions>
@@ -901,28 +901,28 @@ $WindowXaml = @'
                           <ColumnDefinition Width="*"/>
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Ellipse Width="8" Height="8" Fill="#5FD3A5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <Ellipse Width="8" Height="8" Fill="#22BC88" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
                           <TextBlock Text="Codex" FontSize="13.5" FontWeight="SemiBold"/>
-                          <TextBlock Text="Окружения Codex Desktop (GPT)" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                          <TextBlock Text="Окружения Codex Desktop (GPT)" FontSize="11.5" Foreground="#7C7C74" Margin="0,1,0,0"/>
                         </StackPanel>
                         <CheckBox x:Name="AppSvcCodex" Grid.Column="2" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
                       </Grid>
                       <Button x:Name="AppCodexPathBtn" Style="{StaticResource GhostBtn}" HorizontalAlignment="Left" Padding="4,4,8,2" Margin="14,6,0,0" ToolTip="Указать путь к Codex.exe вручную">
                         <StackPanel Orientation="Horizontal">
-                          <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#8E8E96" VerticalAlignment="Center" Margin="0,1,6,0"/>
-                          <TextBlock Text="Путь к приложению Codex…" FontSize="11.5" Foreground="#8E8E96" VerticalAlignment="Center"/>
+                          <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#A2A19C" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                          <TextBlock Text="Путь к приложению Codex…" FontSize="11.5" Foreground="#A2A19C" VerticalAlignment="Center"/>
                         </StackPanel>
                       </Button>
                     </StackPanel>
                   </Border>
 
-                  <TextBlock x:Name="AppSettingsHint" Text="Должен быть включён хотя бы один сервис." FontSize="11.5" Foreground="#E6B85C" Margin="2,4,0,0" Visibility="Collapsed"/>
-                  <TextBlock Text="Отключённые сервисы скрываются из хаба, не опрашивают лимиты и не учитываются в общей статистике." FontSize="11" Foreground="#64646C" TextWrapping="Wrap" Margin="2,4,0,14"/>
+                  <TextBlock x:Name="AppSettingsHint" Text="Должен быть включён хотя бы один сервис." FontSize="11.5" Foreground="#EABA34" Margin="2,4,0,0" Visibility="Collapsed"/>
+                  <TextBlock Text="Отключённые сервисы скрываются из хаба, не опрашивают лимиты и не учитываются в общей статистике." FontSize="11" Foreground="#5A5955" TextWrapping="Wrap" Margin="2,4,0,14"/>
 
-                  <TextBlock Text="Обновления" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,8"/>
+                  <TextBlock Text="Обновления" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,8"/>
 
-                  <Border Background="#151519" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                  <Border Background="#141414" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10">
                     <StackPanel>
                       <Grid>
                         <Grid.ColumnDefinitions>
@@ -931,7 +931,7 @@ $WindowXaml = @'
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
                           <TextBlock Text="Проверять релизы на GitHub" FontSize="13" FontWeight="SemiBold"/>
-                          <TextBlock x:Name="AppUpdateVerSub" Text="Текущая версия" FontSize="11.5" Foreground="#7A7A84" Margin="0,1,0,0"/>
+                          <TextBlock x:Name="AppUpdateVerSub" Text="Текущая версия" FontSize="11.5" Foreground="#7C7C74" Margin="0,1,0,0"/>
                         </StackPanel>
                         <CheckBox x:Name="AppAutoUpdate" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center"/>
                       </Grid>
@@ -941,7 +941,7 @@ $WindowXaml = @'
                           <ColumnDefinition Width="Auto"/>
                           <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="AppUpdateStatus" Text="" FontSize="11.5" Foreground="#8E8E96" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="AppUpdateStatus" Text="" FontSize="11.5" Foreground="#A2A19C" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
                         <Button x:Name="AppOpenUpdateBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Content="Обновить…" Padding="10,5" FontSize="12" Margin="0,0,6,0" Visibility="Collapsed"/>
                         <Button x:Name="AppCheckUpdateBtn" Grid.Column="2" Style="{StaticResource SoftBtn}" Content="Проверить" Padding="10,5" FontSize="12"/>
                       </Grid>
@@ -959,30 +959,30 @@ $WindowXaml = @'
         </Border>
 
         <!-- Модальное окно обновления -->
-        <Border x:Name="UpdateOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="UpdateOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto"/>
                   <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Width="34" Height="34" CornerRadius="9" Background="#1D2744" BorderBrush="#354880" BorderThickness="1" Margin="0,0,10,0" VerticalAlignment="Center">
-                  <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#8AA4FF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Border Width="34" Height="34" CornerRadius="9" Background="#1B2B3C" BorderBrush="#1B2B3C" BorderThickness="1" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="14" Foreground="#5AA9FA" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <TextBlock x:Name="UpdateModalTitle" Text="Доступно обновление" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                  <TextBlock x:Name="UpdateModalVer" Text="" FontSize="12" Foreground="#8AA4FF" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="UpdateModalVer" Text="" FontSize="12" Foreground="#5AA9FA" Margin="0,1,0,0"/>
                 </StackPanel>
               </Grid>
 
-              <Border Background="#141418" BorderBrush="#26262E" BorderThickness="1" CornerRadius="10" Padding="12,10" MaxHeight="220">
+              <Border Background="#141414" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10" MaxHeight="220">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                  <TextBlock x:Name="UpdateModalNotes" Text="" FontSize="12" Foreground="#C4C4CC" TextWrapping="Wrap" LineHeight="18"/>
+                  <TextBlock x:Name="UpdateModalNotes" Text="" FontSize="12" Foreground="#D7D4CD" TextWrapping="Wrap" LineHeight="18"/>
                 </ScrollViewer>
               </Border>
 
-              <TextBlock x:Name="UpdateModalStatus" Text="" FontSize="12" Foreground="#8AA4FF" TextWrapping="Wrap" Margin="2,10,0,0" Visibility="Collapsed"/>
+              <TextBlock x:Name="UpdateModalStatus" Text="" FontSize="12" Foreground="#5AA9FA" TextWrapping="Wrap" Margin="2,10,0,0" Visibility="Collapsed"/>
 
               <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions>
@@ -992,8 +992,8 @@ $WindowXaml = @'
                 </Grid.ColumnDefinitions>
                 <Button x:Name="UpdateOpenGithub" Style="{StaticResource GhostBtn}" Padding="8,7" ToolTip="Открыть релиз на GitHub">
                   <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE8A7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#8E8E96" VerticalAlignment="Center" Margin="0,1,6,0"/>
-                    <TextBlock Text="GitHub" FontSize="12" Foreground="#9A9AA4" VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE8A7;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="#A2A19C" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                    <TextBlock Text="GitHub" FontSize="12" Foreground="#A2A19C" VerticalAlignment="Center"/>
                   </StackPanel>
                 </Button>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
@@ -1006,13 +1006,13 @@ $WindowXaml = @'
         </Border>
 
         <!-- Настройка пути к Codex Desktop -->
-        <Border x:Name="CodexAppOverlay" Grid.RowSpan="4" Background="#CC0E0E10" CornerRadius="16" Visibility="Collapsed">
-          <Border Background="#1B1B1F" BorderBrush="#2E2E35" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
+        <Border x:Name="CodexAppOverlay" Grid.RowSpan="4" Background="#CC141414" CornerRadius="16" Visibility="Collapsed">
+          <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="14" Padding="18" Margin="20" VerticalAlignment="Center">
             <StackPanel>
               <TextBlock Text="Приложение Codex Desktop" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock x:Name="CodexAppDetectedText" Foreground="#8E8E96" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,12"/>
+              <TextBlock x:Name="CodexAppDetectedText" Foreground="#A2A19C" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,12"/>
 
-              <TextBlock Text="Путь к Codex.exe (оставьте пустым для автопоиска MSIX / .exe)" Foreground="#8E8E96" FontSize="12" Margin="0,0,0,5"/>
+              <TextBlock Text="Путь к Codex.exe (оставьте пустым для автопоиска MSIX / .exe)" Foreground="#A2A19C" FontSize="12" Margin="0,0,0,5"/>
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
@@ -1041,11 +1041,11 @@ $WindowXaml = @'
           <Thumb.Template>
             <ControlTemplate TargetType="Thumb">
               <Grid Background="Transparent">
-                <Border x:Name="Grip" Width="38" Height="3" CornerRadius="1.5" Background="#32323B" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                <Border x:Name="Grip" Width="38" Height="3" CornerRadius="1.5" Background="#292927" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
               </Grid>
               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#8AA4FF"/></Trigger>
-                <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="#8AA4FF"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#5AA9FA"/></Trigger>
+                <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="#5AA9FA"/></Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>
           </Thumb.Template>
@@ -1077,19 +1077,19 @@ $CardXaml = @'
         <TextBlock Text="__INITIAL__" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="__FG__"/>
       </Border>
       <Ellipse x:Name="Dot" Width="13" Height="13" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
-               Stroke="#1B1B1F" StrokeThickness="2.5" Fill="#4A4A52"/>
+               Stroke="#181816" StrokeThickness="2.5" Fill="#5A5955"/>
     </Grid>
     <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
       <WrapPanel x:Name="TitleRow" Orientation="Horizontal">
         <TextBlock Text="__TITLE__" FontSize="14" FontWeight="SemiBold" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,2"/>
-        <Border x:Name="MainBadge" CornerRadius="5" Background="#262830" BorderBrush="#353844" BorderThickness="1" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" Visibility="Collapsed">
-          <TextBlock Text="Основной" FontSize="10" FontWeight="SemiBold" Foreground="#D4D4DC"/>
+        <Border x:Name="MainBadge" CornerRadius="5" Background="#2A2925" BorderBrush="#292927" BorderThickness="1" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" Visibility="Collapsed">
+          <TextBlock Text="Основной" FontSize="10" FontWeight="SemiBold" Foreground="#D7D4CD"/>
         </Border>
-        <Border x:Name="Plan" CornerRadius="5" Background="#252A40" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand" ToolTip="Нажмите, чтобы настроить ярлыки">
-          <TextBlock x:Name="PlanText" FontSize="10" FontWeight="SemiBold" Foreground="#AFC0FF"/>
+        <Border x:Name="Plan" CornerRadius="5" Background="#252645" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand" ToolTip="Нажмите, чтобы настроить ярлыки">
+          <TextBlock x:Name="PlanText" FontSize="10" FontWeight="SemiBold" Foreground="#ACB1F3"/>
         </Border>
       </WrapPanel>
-      <TextBlock x:Name="Sub" Text="__SUB__" FontSize="12" Foreground="#8E8E96" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="Sub" Text="__SUB__" FontSize="12" Foreground="#A2A19C" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
     <Button x:Name="Primary" Grid.Column="2" MinWidth="96" VerticalAlignment="Center"/>
     <Button x:Name="Browser" Grid.Column="3" Margin="2,0,0,0" Content="&#xE774;" ToolTip="Открыть только браузер этого аккаунта" VerticalAlignment="Center"/>
@@ -1106,11 +1106,11 @@ $QuotaRowXaml = @'
     <ColumnDefinition Width="*"/>
     <ColumnDefinition Width="Auto"/>
   </Grid.ColumnDefinitions>
-  <TextBlock FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="__LABEL__" Foreground="#B2B2BA"/><Run Text="__RESET__" Foreground="#74747C"/></TextBlock>
+  <TextBlock FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="__LABEL__" Foreground="#D7D4CD"/><Run Text="__RESET__" Foreground="#7C7C74"/></TextBlock>
   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
     <TextBlock Text="__PCT__" FontSize="11.5" FontWeight="__FW__" Foreground="__PCTFG__" VerticalAlignment="Center"/>
     <Grid Width="16" Height="16" Margin="6,0,0,0" VerticalAlignment="Center">
-      <Ellipse Width="16" Height="16" Stroke="#30303A" StrokeThickness="2.2"/>
+      <Ellipse Width="16" Height="16" Stroke="#2A2927" StrokeThickness="2.2"/>
       <Path Stroke="__COLOR__" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="__ARC__"/>
     </Grid>
   </StackPanel>
@@ -1124,7 +1124,7 @@ $claudeRays = for ($k = 0; $k -lt 12; $k++) {
     $rad = if ($k % 2) { 8.4 } else { 10.6 }
     'M12,12 L{0},{1}' -f ((12 + $rad * [math]::Sin($ang)).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)), ((12 - $rad * [math]::Cos($ang)).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture))
 }
-$IconClaudeXaml = '<Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Claude и GPT"><Canvas Width="24" Height="24"><Path Data="' + ($claudeRays -join ' ') + '" Stroke="#D97757" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>'
+$IconClaudeXaml = '<Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Claude и GPT"><Canvas Width="24" Height="24"><Path Data="' + ($claudeRays -join ' ') + '" Stroke="#E08161" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>'
 
 # --- вспомогательное ----------------------------------------------------------
 function Esc([string]$s) { [Security.SecurityElement]::Escape([string]$s) }
@@ -1164,9 +1164,9 @@ function Get-ContrastFg([string]$hex) {
     try {
         $c = [Windows.Media.ColorConverter]::ConvertFromString($hex)
         $luma = 0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B
-        if ($luma -lt 140) { return '#F4F4F6' }
+        if ($luma -lt 140) { return '#FFFFFF' }
     } catch {}
-    return '#101014'
+    return '#141414'
 }
 
 function Blend-Hex([int]$r1, [int]$g1, [int]$b1, [int]$r2, [int]$g2, [int]$b2, [double]$t) {
@@ -1186,17 +1186,17 @@ function Get-BadgeStyle([string]$tag, $colorMap = $null) {
     if (-not $hex) {
         return [pscustomobject]@{
             Hex     = ''
-            Bg      = '#2C243B'
-            Border  = '#3F3356'
-            Fg      = '#C4A7FF'
-            CloseFg = '#9D83D6'
-            Dot     = '#B48CFF'
+            Bg      = '#252645'
+            Border  = '#252645'
+            Fg      = '#ACB1F3'
+            CloseFg = '#A2A19C'
+            Dot     = '#ACB1F3'
         }
     }
     try {
         $c = [Windows.Media.ColorConverter]::ConvertFromString($hex)
-        $bg = Blend-Hex 27 27 31 $c.R $c.G $c.B 0.22
-        $br = Blend-Hex 27 27 31 $c.R $c.G $c.B 0.46
+        $bg = Blend-Hex 24 24 22 $c.R $c.G $c.B 0.22
+        $br = Blend-Hex 24 24 22 $c.R $c.G $c.B 0.44
         $luma = 0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B
         $wt = if ($luma -lt 185) { [math]::Max(0.18, [math]::Min(0.68, (205.0 - $luma) / 225.0)) } else { 0.12 }
         $fg = Blend-Hex $c.R $c.G $c.B 255 255 255 $wt
@@ -1214,11 +1214,11 @@ function Get-BadgeStyle([string]$tag, $colorMap = $null) {
     } catch {
         return [pscustomobject]@{
             Hex     = ''
-            Bg      = '#2C243B'
-            Border  = '#3F3356'
-            Fg      = '#C4A7FF'
-            CloseFg = '#9D83D6'
-            Dot     = '#B48CFF'
+            Bg      = '#252645'
+            Border  = '#252645'
+            Fg      = '#ACB1F3'
+            CloseFg = '#A2A19C'
+            Dot     = '#ACB1F3'
         }
     }
 }
@@ -1447,7 +1447,7 @@ function Get-QuotaRows([string]$id, $inf, [bool]$live) {
             if ($reset) { $text += " · $(Format-Left ($reset - (Get-Date)))"; $tip += "`nСброс в $($reset.ToString('HH:mm, d MMM'))" }
         }
         if (-not $live -and $at -gt [datetime]::MinValue) { $tip += "`nДанные на $($at.ToString('HH:mm, d MMM')), аккаунт не запущен" }
-        $color = if ($frac -ge 0.5) { '#5FD3A5' } elseif ($frac -ge 0.2) { '#F2C94C' } else { '#FF6B6B' }
+        $color = if ($frac -ge 0.5) { '#22BC88' } elseif ($frac -ge 0.2) { '#EABA34' } else { '#DD7A50' }
         $rows += [pscustomobject]@{ Id = [string]$g.Id; Label = [string]$g.Label; Frac = $frac; Text = $text; Tip = $tip; Color = $color; Live = $live }
     }
     # всегда в одном порядке, как в Antigravity: сначала недельный лимит, затем 5-часовой
@@ -1459,12 +1459,12 @@ function Get-QuotaRows([string]$id, $inf, [bool]$live) {
 function Show-Toast([string]$text, [switch]$IsError) {
     $ToastText.Text = $text
     if ($IsError) {
-        $Toast.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#3A2026'))
-        $Toast.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5A2E36'))
+        $Toast.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#3E2B24'))
+        $Toast.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#DD7A50'))
         $script:ToastUntil = (Get-Date).AddSeconds(8)
     } else {
-        $Toast.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#25252B'))
-        $Toast.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#34343C'))
+        $Toast.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#292927'))
+        $Toast.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#292927'))
         $script:ToastUntil = (Get-Date).AddSeconds(4)
     }
     $Toast.Visibility = 'Visible'
@@ -2508,7 +2508,7 @@ function Render-TagEditor {
     if ($curHex -and ($swatches -notcontains $curHex)) { $swatches += $curHex }
     foreach ($hex in $swatches) {
         $isSel = ($curHex -and ($curHex -ieq $hex))
-        $bdBrush = if ($isSel) { '#FFFFFF' } else { '#34343C' }
+        $bdBrush = if ($isSel) { '#FFFFFF' } else { '#292927' }
         $bdThick = if ($isSel) { '2' } else { '1' }
         $chk = if ($isSel) { "<TextBlock Text=`"&#xE73E;`" FontFamily=`"Segoe Fluent Icons, Segoe MDL2 Assets`" FontSize=`"9.5`" FontWeight=`"Bold`" Foreground=`"$(Get-ContrastFg $hex)`" HorizontalAlignment=`"Center`" VerticalAlignment=`"Center`"/>" } else { '' }
         $btn = [Windows.Markup.XamlReader]::Parse(@"
@@ -2543,16 +2543,16 @@ function Render-TagEditor {
         Height="22" Margin="0,0,5,5" Cursor="Hand" ToolTip="Выбрать произвольный цвет ярлыка" FocusVisualStyle="{x:Null}">
   <Button.Template>
     <ControlTemplate TargetType="Button">
-      <Border x:Name="Bd" CornerRadius="6" Background="#212126" BorderBrush="#34343C" BorderThickness="1" Padding="7,0">
+      <Border x:Name="Bd" CornerRadius="6" Background="#21211F" BorderBrush="#292927" BorderThickness="1" Padding="7,0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10.5" Foreground="#C9C9CF" VerticalAlignment="Center" Margin="0,0,4,0"/>
-          <TextBlock Text="Свой…" FontSize="11" Foreground="#C9C9CF" VerticalAlignment="Center"/>
+          <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10.5" Foreground="#D7D4CD" VerticalAlignment="Center" Margin="0,0,4,0"/>
+          <TextBlock Text="Свой…" FontSize="11" Foreground="#D7D4CD" VerticalAlignment="Center"/>
         </StackPanel>
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
-          <Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/>
+          <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
+          <Setter TargetName="Bd" Property="BorderBrush" Value="#5AA9FA"/>
         </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -2561,7 +2561,7 @@ function Render-TagEditor {
 "@)
     $pickBtn.Add_Click({
         if (-not $script:SettingsSelectedTag) { return }
-        $cur = if ($script:SettingsBadgeColors.ContainsKey($script:SettingsSelectedTag)) { [string]$script:SettingsBadgeColors[$script:SettingsSelectedTag] } else { '#B48CFF' }
+        $cur = if ($script:SettingsBadgeColors.ContainsKey($script:SettingsSelectedTag)) { [string]$script:SettingsBadgeColors[$script:SettingsSelectedTag] } else { '#8E59C5' }
         $picked = Select-ColorDialog $cur
         if ($picked) {
             $script:SettingsBadgeColors[$script:SettingsSelectedTag] = $picked
@@ -2571,9 +2571,9 @@ function Render-TagEditor {
     [void]$AccTagColorsPanel.Children.Add($pickBtn)
 
     $isDef = (-not $curHex)
-    $defBg = if ($isDef) { '#2C243B' } else { '#212126' }
-    $defBr = if ($isDef) { '#B48CFF' } else { '#34343C' }
-    $defFg = if ($isDef) { '#E4D5FF' } else { '#A6A6AE' }
+    $defBg = if ($isDef) { '#252645' } else { '#21211F' }
+    $defBr = if ($isDef) { '#8E59C5' } else { '#292927' }
+    $defFg = if ($isDef) { '#ACB1F3' } else { '#A2A19C' }
     $defBtn = [Windows.Markup.XamlReader]::Parse(@"
 <Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -2585,7 +2585,7 @@ function Render-TagEditor {
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
+          <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
         </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -2661,15 +2661,15 @@ function Render-AccountTags {
         Tag="$(Esc $tag)" Cursor="Hand" Margin="0,0,6,6" ToolTip="Добавить ярлык">
   <Button.Template>
     <ControlTemplate TargetType="Button">
-      <Border x:Name="Bd" CornerRadius="6" Background="#1D1D23" BorderBrush="#32323C" BorderThickness="1" Padding="8,3,8,4">
+      <Border x:Name="Bd" CornerRadius="6" Background="#181816" BorderBrush="#292927" BorderThickness="1" Padding="8,3,8,4">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           $dotXaml
-          <TextBlock Text="+ $(Esc $tag)" FontSize="11.5" Foreground="#A6A6AE"/>
+          <TextBlock Text="+ $(Esc $tag)" FontSize="11.5" Foreground="#A2A19C"/>
         </StackPanel>
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="#282832"/>
+          <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
           <Setter TargetName="Bd" Property="BorderBrush" Value="$($qst.Dot)"/>
         </Trigger>
       </ControlTemplate.Triggers>
@@ -2714,7 +2714,7 @@ function Render-AccountColors {
     }
     foreach ($hex in $swatches) {
         $isSel = ($activeColor -ieq $hex)
-        $bdBrush = if ($isSel) { '#FFFFFF' } else { '#34343C' }
+        $bdBrush = if ($isSel) { '#FFFFFF' } else { '#292927' }
         $bdThick = if ($isSel) { '2' } else { '1' }
         $chk = if ($isSel) { "<TextBlock Text=`"&#xE73E;`" FontFamily=`"Segoe Fluent Icons, Segoe MDL2 Assets`" FontSize=`"10`" FontWeight=`"Bold`" Foreground=`"$(Get-ContrastFg $hex)`" HorizontalAlignment=`"Center`" VerticalAlignment=`"Center`"/>" } else { '' }
         $btn = [Windows.Markup.XamlReader]::Parse(@"
@@ -2747,16 +2747,16 @@ function Render-AccountColors {
         Height="24" Margin="0,0,6,6" Cursor="Hand" ToolTip="Выбрать произвольный цвет" FocusVisualStyle="{x:Null}">
   <Button.Template>
     <ControlTemplate TargetType="Button">
-      <Border x:Name="Bd" CornerRadius="7" Background="#212126" BorderBrush="#34343C" BorderThickness="1" Padding="8,0">
+      <Border x:Name="Bd" CornerRadius="7" Background="#21211F" BorderBrush="#292927" BorderThickness="1" Padding="8,0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#C9C9CF" VerticalAlignment="Center" Margin="0,0,5,0"/>
-          <TextBlock Text="Свой…" FontSize="11.5" Foreground="#C9C9CF" VerticalAlignment="Center"/>
+          <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#D7D4CD" VerticalAlignment="Center" Margin="0,0,5,0"/>
+          <TextBlock Text="Свой…" FontSize="11.5" Foreground="#D7D4CD" VerticalAlignment="Center"/>
         </StackPanel>
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
-          <Setter TargetName="Bd" Property="BorderBrush" Value="#8AA4FF"/>
+          <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
+          <Setter TargetName="Bd" Property="BorderBrush" Value="#5AA9FA"/>
         </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -2774,9 +2774,9 @@ function Render-AccountColors {
     [void]$AccColorsPanel.Children.Add($pickBtn)
 
     $isAuto = (-not $script:SettingsColor)
-    $autoBg = if ($isAuto) { '#222842' } else { '#212126' }
-    $autoBr = if ($isAuto) { '#8AA4FF' } else { '#34343C' }
-    $autoFg = if ($isAuto) { '#FFFFFF' } else { '#A6A6AE' }
+    $autoBg = if ($isAuto) { '#1B2B3C' } else { '#21211F' }
+    $autoBr = if ($isAuto) { '#5AA9FA' } else { '#292927' }
+    $autoFg = if ($isAuto) { '#FFFFFF' } else { '#A2A19C' }
     $autoBtn = [Windows.Markup.XamlReader]::Parse(@"
 <Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -2788,7 +2788,7 @@ function Render-AccountColors {
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
-          <Setter TargetName="Bd" Property="Background" Value="#2A2A32"/>
+          <Setter TargetName="Bd" Property="Background" Value="#2A2925"/>
         </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -3077,14 +3077,14 @@ function New-Card($it) {
         }
         $low = ($frac -lt 0.25)
         $curRows += $QuotaRowXaml.Replace('__LABEL__', (Esc $qLabel)).Replace('__RESET__', (Esc $resetSpan)).
-            Replace('__PCT__', (Esc ($parts[0] + ' осталось'))).Replace('__FW__', $(if ($low) { 'SemiBold' } else { 'Normal' })).Replace('__PCTFG__', $(if ($low) { [string]$q.Color } else { '#9A9AA2' })).
+            Replace('__PCT__', (Esc ($parts[0] + ' осталось'))).Replace('__FW__', $(if ($low) { 'SemiBold' } else { 'Normal' })).Replace('__PCTFG__', $(if ($low) { [string]$q.Color } else { '#A2A19C' })).
             Replace('__TIP__', ((Esc $q.Tip) -replace "`n", '&#10;')).Replace('__COLOR__', [string]$q.Color).Replace('__OP__', $(if ($q.Live) { '1' } else { '0.6' })).Replace('__ARC__', $arc)
     }
     if ($curRows) { [void]$qBlocks.Add([pscustomobject]@{ Grp = $curGrp; Rows = $curRows }) }
     for ($bi = 0; $bi -lt $qBlocks.Count; $bi++) {
         $blk = $qBlocks[$bi]
         $ic = if ($blk.Grp -eq 'g') { $IconGeminiXaml } elseif ($blk.Grp -eq 'c') { $IconClaudeXaml } else { '' }
-        $sep = if ($bi -gt 0) { ' BorderBrush="#25252B" BorderThickness="0,1,0,0" Margin="0,4,0,0" Padding="0,4,0,0"' } else { '' }
+        $sep = if ($bi -gt 0) { ' BorderBrush="#292927" BorderThickness="0,1,0,0" Margin="0,4,0,0" Padding="0,4,0,0"' } else { '' }
         $quotaXaml += "<Border$sep><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"40`"/><ColumnDefinition Width=`"*`"/></Grid.ColumnDefinitions>$ic<StackPanel Grid.Column=`"1`" Margin=`"12,0,0,0`">$($blk.Rows)</StackPanel></Grid></Border>"
     }
     $x = $CardXaml.Replace('__COLOR__', $it.Color).Replace('__FG__', (Get-ContrastFg $it.Color)).Replace('__INITIAL__', (Esc $it.Initial)).Replace('__TITLE__', (Esc $it.Title)).
@@ -3099,8 +3099,8 @@ function New-Card($it) {
     if ($it.PSObject.Properties['Linked'] -and $it.Linked) {
         $lb = [Windows.Markup.XamlReader]::Parse(@"
 <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        CornerRadius="5" Background="#1A2C26" BorderBrush="#2A493E" BorderThickness="1" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" ToolTip="$(Esc $it.Tip)">
-  <TextBlock Text="Подключено" FontSize="10" FontWeight="SemiBold" Foreground="#7CE0B9"/>
+        CornerRadius="5" Background="#11372A" BorderBrush="#0CA370" BorderThickness="1" Padding="5,1,5,1.5" Margin="0,1,4,2" VerticalAlignment="Center" ToolTip="$(Esc $it.Tip)">
+  <TextBlock Text="Подключено" FontSize="10" FontWeight="SemiBold" Foreground="#19C58D"/>
 </Border>
 "@)
         [void]$titleRow.Children.Add($lb)
@@ -3132,10 +3132,10 @@ function New-Card($it) {
 
     if (-not $quotaXaml) { $card.FindName('Quotas').Visibility = 'Collapsed' }
 
-    if ($it.Warn) { $card.FindName('Sub').Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#E6B85C')) }
+    if ($it.Warn) { $card.FindName('Sub').Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#EABA34')) }
 
     $dot = $card.FindName('Dot')
-    $dotColor = switch ($it.State) { 'running' { '#3DD68C' } 'starting' { '#F2C94C' } 'stopping' { '#F2C94C' } default { '#4A4A52' } }
+    $dotColor = switch ($it.State) { 'running' { '#19C58D' } 'starting' { '#EABA34' } 'stopping' { '#EABA34' } default { '#5A5955' } }
     $dot.Fill = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($dotColor))
 
     $btn = $card.FindName('Primary')
@@ -3760,7 +3760,7 @@ function Show-ProfileMenu($button) {
         if ($ce -and -not $ce.IsMain) {
             [void]$menu.Items.Add((New-MenuItem 'Папка данных окна' ([string][char]0xE8B7) 'userdata'))
             $rmTitle = if ($ce.Linked) { 'Отключить…' } else { 'Удалить…' }
-            [void]$menu.Items.Add((New-MenuItem $rmTitle ([string][char]0xE74D) 'delete' '#FF8A8A'))
+            [void]$menu.Items.Add((New-MenuItem $rmTitle ([string][char]0xE74D) 'delete' '#E08161'))
         }
     } elseif ($id -eq '__main__') {
         [void]$menu.Items.Add((New-MenuItem 'Логи' ([string][char]0xE9F9) 'logs'))
@@ -3770,7 +3770,7 @@ function Show-ProfileMenu($button) {
         [void]$menu.Items.Add((New-MenuItem 'Подпись…' ([string][char]0xE70F) 'desc'))
         [void]$menu.Items.Add((New-MenuItem 'Логи' ([string][char]0xE9F9) 'logs'))
         [void]$menu.Items.Add((New-MenuItem 'Папка профиля' ([string][char]0xE8B7) 'folder'))
-        [void]$menu.Items.Add((New-MenuItem 'Удалить…' ([string][char]0xE74D) 'delete' '#FF8A8A'))
+        [void]$menu.Items.Add((New-MenuItem 'Удалить…' ([string][char]0xE74D) 'delete' '#E08161'))
     }
     $menu.PlacementTarget = $button
     $menu.Placement = [Windows.Controls.Primitives.PlacementMode]::Bottom
@@ -4010,12 +4010,12 @@ function Add-StatsSectionHeader([string]$title, [string]$key) {
     $hc1 = New-Object Windows.Controls.ColumnDefinition; $hc1.Width = [Windows.GridLength]::Auto
     [void]$hdrGrid.ColumnDefinitions.Add($hc0); [void]$hdrGrid.ColumnDefinitions.Add($hc1)
     $hTitle = New-Object Windows.Controls.TextBlock
-    $hTitle.Text = $title; $hTitle.FontSize = 12; $hTitle.Foreground = [Windows.Media.Brushes]::Gray; $hTitle.VerticalAlignment = 'Center'
+    $hTitle.Text = $title; $hTitle.FontSize = 12; $hTitle.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#A2A19C')); $hTitle.VerticalAlignment = 'Center'
     [void]$hdrGrid.Children.Add($hTitle)
     $hChips = New-Object Windows.Controls.StackPanel
     $hChips.Orientation = 'Horizontal'
     [Windows.Controls.Grid]::SetColumn($hChips, 1)
-    $selHex = if ($script:StatsProvider -eq 'codex') { '#24362F' } else { '#24283A' }
+    $selHex = if ($script:StatsProvider -eq 'codex') { '#11372A' } else { '#1B2B3C' }
     foreach ($vc in @(@('list', 'Список'), @('candle', 'Свечи'))) {
         $vSel = ($vc[0] -eq $view)
         $vb = New-Object Windows.Controls.Border
@@ -4024,7 +4024,7 @@ function Add-StatsSectionHeader([string]$title, [string]$key) {
         $vb.Background = if ($vSel) { New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($selHex)) } else { [Windows.Media.Brushes]::Transparent }
         $vt = New-Object Windows.Controls.TextBlock
         $vt.Text = $vc[1]; $vt.FontSize = 11
-        $vt.Foreground = if ($vSel) { [Windows.Media.Brushes]::WhiteSmoke } else { [Windows.Media.Brushes]::Gray }
+        $vt.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($(if ($vSel) { '#FFFFFF' } else { '#A2A19C' })))
         $vb.Child = $vt
         $vb.Add_MouseLeftButtonUp({ param($s, $e) $p = ([string]$s.Tag).Split('|'); $script:StatsViews[$p[0]] = $p[1]; Render-Stats; $e.Handled = $true })
         [void]$hChips.Children.Add($vb)
@@ -4034,10 +4034,33 @@ function Add-StatsSectionHeader([string]$title, [string]$key) {
     return $view
 }
 
+function Get-NiceMax([double]$v) {
+    if ($v -le 0) { return 1.0 }
+    $exp = [math]::Floor([math]::Log10($v))
+    $pow = [math]::Pow(10.0, $exp)
+    $frac = $v / $pow
+    $nice = if ($frac -le 1.0) { 1.0 }
+            elseif ($frac -le 1.2) { 1.2 }
+            elseif ($frac -le 1.6) { 1.6 }
+            elseif ($frac -le 2.0) { 2.0 }
+            elseif ($frac -le 2.4) { 2.4 }
+            elseif ($frac -le 3.2) { 3.2 }
+            elseif ($frac -le 4.0) { 4.0 }
+            elseif ($frac -le 6.0) { 6.0 }
+            elseif ($frac -le 8.0) { 8.0 }
+            else { 10.0 }
+    return ($nice * $pow)
+}
+
 function Update-CandleDetail($ctx) {
     if (-not $ctx) { return }
     foreach ($c in $ctx.Cols) {
-        $c.Child.Opacity = if ([string]$c.Tag -eq $ctx.Sel) { 1.0 } else { 0.55 }
+        $isSel = ([string]$c.Key -eq $ctx.Sel)
+        $colHex = if ($isSel) { [string]$c.ActiveHex } else { [string]$c.DimHex }
+        $c.Bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($colHex))
+        $c.Label.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($(if ($isSel) { '#FFFFFF' } else { '#7C7C74' })))
+        $c.Label.FontWeight = if ($isSel) { 'SemiBold' } else { 'Normal' }
+        $c.Val.Visibility = if ($isSel) { 'Visible' } else { 'Collapsed' }
     }
     $ctx.Host.Children.Clear()
     if ($ctx.Sel -and $ctx.Cards.Contains($ctx.Sel)) {
@@ -4048,30 +4071,46 @@ function Update-CandleDetail($ctx) {
 # items: Key, Label, Tok, ValText, Hex, Tip; cards: ordered map Key -> XAML карточки
 function Add-StatsCandles($items, $cards, [string]$id) {
     if (-not $script:StatsSel) { $script:StatsSel = @{} }
-    $n = @($items).Count
-    $maxTok = (@($items) | ForEach-Object { [double]$_.Tok } | Measure-Object -Maximum).Maximum
-    $colW = 52
-    $candleH = 116
-    $maxChars = (@($items) | ForEach-Object { ([string]$_.Label).Length } | Measure-Object -Maximum).Maximum
-    $lblRowH = [int][math]::Max(26, [math]::Min(82, [math]::Ceiling($maxChars * 4.0) + 12))
-    $leftPad = 4
-    $idx = 0
-    foreach ($it0 in @($items)) {
-        $ov = [int][math]::Ceiling([math]::Min(84, ([string]$it0.Label).Length * 4.0)) - ($idx * $colW + 26)
-        if ($ov -gt $leftPad) { $leftPad = $ov }
-        $idx++
-    }
-    $leftPad = [int][math]::Min(72, $leftPad)
+    $arr = @($items)
+    $n = $arr.Count
+    $maxTok = ($arr | ForEach-Object { [double]$_.Tok } | Measure-Object -Maximum).Maximum
+    $yMax = Get-NiceMax $maxTok
+    $plotH = 124
+    $useScroll = ($n -gt 6)
+    $colW = 54
     $sel = [string]$script:StatsSel[$id]
-    if (-not $cards.Contains($sel)) { $sel = [string]@($items)[0].Key }
+    if (-not $cards.Contains($sel)) { $sel = [string]$arr[0].Key }
     $ctx = [pscustomobject]@{ Host = $null; Cards = $cards; Cols = @(); Sel = $sel; Id = $id }
+
     $outer = New-Object Windows.Controls.Border
-    $outer.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#1B1B1F'))
-    $outer.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#25252B'))
+    $outer.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#181816'))
+    $outer.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#292927'))
     $outer.BorderThickness = [Windows.Thickness]::new(1); $outer.CornerRadius = [Windows.CornerRadius]::new(10)
-    $outer.Padding = [Windows.Thickness]::new(8, 10, 8, 6); $outer.Margin = [Windows.Thickness]::new(0, 0, 0, 8)
+    $outer.Padding = [Windows.Thickness]::new(10, 10, 12, 8); $outer.Margin = [Windows.Thickness]::new(0, 0, 0, 8)
+
+    $chartGrid = New-Object Windows.Controls.Grid
+    $cc0 = New-Object Windows.Controls.ColumnDefinition; $cc0.Width = [Windows.GridLength]::Auto
+    $cc1 = New-Object Windows.Controls.ColumnDefinition; $cc1.Width = New-Object Windows.GridLength (1, [Windows.GridUnitType]::Star)
+    [void]$chartGrid.ColumnDefinitions.Add($cc0); [void]$chartGrid.ColumnDefinitions.Add($cc1)
+
+    # Левая ось Y (закреплена при горизонтальной прокрутке)
+    $yCanvas = New-Object Windows.Controls.Canvas
+    $yCanvas.Width = 46; $yCanvas.Height = $plotH; $yCanvas.VerticalAlignment = 'Top'
+    $yCanvas.Margin = [Windows.Thickness]::new(0, 14, 8, 24)
+    $yBr = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74'))
+    for ($k = 0; $k -le 4; $k++) {
+        $yv = $yMax * (4 - $k) / 4.0
+        $yt = New-Object Windows.Controls.TextBlock
+        $yt.Text = if ($k -eq 4) { '0' } else { Format-Num $yv }
+        $yt.FontSize = 9.5; $yt.Foreground = $yBr; $yt.Width = 46; $yt.TextAlignment = 'Right'
+        [Windows.Controls.Canvas]::SetTop($yt, ($k * $plotH / 4.0) - 7)
+        [void]$yCanvas.Children.Add($yt)
+    }
+    [void]$chartGrid.Children.Add($yCanvas)
+
     $sv = New-Object Windows.Controls.ScrollViewer
-    $sv.HorizontalScrollBarVisibility = 'Auto'; $sv.VerticalScrollBarVisibility = 'Disabled'; $sv.Focusable = $false
+    $sv.HorizontalScrollBarVisibility = if ($useScroll) { 'Auto' } else { 'Disabled' }; $sv.VerticalScrollBarVisibility = 'Disabled'; $sv.Focusable = $false
+    [Windows.Controls.Grid]::SetColumn($sv, 1)
     # колесо мыши всегда листает только страницу по вертикали; свечи прокручиваются горизонтальным ползунком
     $sv.Add_PreviewMouseWheel({
         param($s, $e)
@@ -4081,41 +4120,106 @@ function Add-StatsCandles($items, $cards, [string]$id) {
         $ev.Source = $s
         ([Windows.UIElement]$s.Parent).RaiseEvent($ev)
     })
-    $rowSp = New-Object Windows.Controls.StackPanel
-    $rowSp.Orientation = 'Horizontal'
+
+    $plotWrap = New-Object Windows.Controls.Grid
+    $plotWrap.Margin = [Windows.Thickness]::new(0, 14, 0, 2)
+    $pr0 = New-Object Windows.Controls.RowDefinition; $pr0.Height = New-Object Windows.GridLength $plotH
+    $pr1 = New-Object Windows.Controls.RowDefinition; $pr1.Height = New-Object Windows.GridLength 24
+    [void]$plotWrap.RowDefinitions.Add($pr0); [void]$plotWrap.RowDefinitions.Add($pr1)
+
+    # Горизонтальные пунктирные линии сетки (как в Daily Activity)
+    $hGrid = New-Object Windows.Controls.Grid
+    $hGrid.IsHitTestVisible = $false
+    $dashH = New-Object Windows.Media.DoubleCollection; [void]$dashH.Add(2); [void]$dashH.Add(3)
+    $gridBr = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#262522'))
+    for ($k = 0; $k -lt 4; $k++) {
+        $hr = New-Object Windows.Controls.RowDefinition; $hr.Height = New-Object Windows.GridLength (1, [Windows.GridUnitType]::Star)
+        [void]$hGrid.RowDefinitions.Add($hr)
+        $hl = New-Object Windows.Shapes.Rectangle
+        $hl.Height = 1; $hl.VerticalAlignment = 'Top'; $hl.HorizontalAlignment = 'Stretch'
+        $hl.Stroke = $gridBr; $hl.StrokeThickness = 1; $hl.StrokeDashArray = $dashH; $hl.SnapsToDevicePixels = $true
+        [Windows.Controls.Grid]::SetRow($hl, $k)
+        [void]$hGrid.Children.Add($hl)
+    }
+    [Windows.Controls.Grid]::SetRow($hGrid, 0)
+    [void]$plotWrap.Children.Add($hGrid)
+
+    # Сплошная базовая ось X (y = 0)
+    $baseAxis = New-Object Windows.Controls.Border
+    $baseAxis.Height = 1; $baseAxis.VerticalAlignment = 'Bottom'; $baseAxis.IsHitTestVisible = $false; $baseAxis.SnapsToDevicePixels = $true
+    $baseAxis.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#3F3F3F'))
+    [Windows.Controls.Grid]::SetRow($baseAxis, 0)
+    [void]$plotWrap.Children.Add($baseAxis)
+
+    if ($useScroll) {
+        $rowSp = New-Object Windows.Controls.StackPanel
+        $rowSp.Orientation = 'Horizontal'
+    } else {
+        $rowSp = New-Object Windows.Controls.Primitives.UniformGrid
+        $rowSp.Rows = 1; $rowSp.Columns = [math]::Max($n, 1)
+    }
+    [Windows.Controls.Grid]::SetRow($rowSp, 0)
+    [Windows.Controls.Grid]::SetRowSpan($rowSp, 2)
+
+    $vGridBr = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#21211F'))
+    $hvBr = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#1E1E1C'))
+    $valBr = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#D7D4CD'))
     $cols = @()
-    foreach ($it in @($items)) {
-        $ch = if ($maxTok -gt 0) { [math]::Max(6.0, $candleH * [double]$it.Tok / $maxTok) } else { 6.0 }
+
+    foreach ($it in $arr) {
+        $ch = if ($yMax -gt 0 -and [double]$it.Tok -gt 0) { [math]::Max(3.0, [math]::Round($plotH * [double]$it.Tok / $yMax)) } else { 2.0 }
+        $isCdxBar = ([string]$it.Hex -eq '#22BC88')
+        $dimHex = if ($isCdxBar) { '#195E46' } else { '#2F557D' }
+
         $colB = New-Object Windows.Controls.Border
-        $colB.Width = $colW; $colB.Tag = [string]$it.Key; $colB.Cursor = 'Hand'; $colB.DataContext = $ctx
-        $colB.Padding = [Windows.Thickness]::new(0, 4, 0, 2)
+        if ($useScroll) { $colB.Width = $colW }
+        $colB.Tag = [string]$it.Key; $colB.Cursor = 'Hand'; $colB.DataContext = $ctx
         $colB.Background = [Windows.Media.Brushes]::Transparent
         $colB.ToolTip = [string]$it.Tip
+        $colB.Add_MouseEnter({ param($s, $e) $s.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#1E1E1C')) })
+        $colB.Add_MouseLeave({ param($s, $e) $s.Background = [Windows.Media.Brushes]::Transparent })
+
         $cg = New-Object Windows.Controls.Grid
-        $r0 = New-Object Windows.Controls.RowDefinition; $r0.Height = [Windows.GridLength]::Auto
-        $r1 = New-Object Windows.Controls.RowDefinition; $r1.Height = New-Object Windows.GridLength $candleH
-        $r2 = New-Object Windows.Controls.RowDefinition; $r2.Height = New-Object Windows.GridLength $lblRowH
-        [void]$cg.RowDefinitions.Add($r0); [void]$cg.RowDefinitions.Add($r1); [void]$cg.RowDefinitions.Add($r2)
+        $r0 = New-Object Windows.Controls.RowDefinition; $r0.Height = New-Object Windows.GridLength $plotH
+        $r1 = New-Object Windows.Controls.RowDefinition; $r1.Height = New-Object Windows.GridLength 24
+        [void]$cg.RowDefinitions.Add($r0); [void]$cg.RowDefinitions.Add($r1)
+
+        # Тонкая вертикальная пунктирная направляющая
+        $vl = New-Object Windows.Shapes.Rectangle
+        $vl.Width = 1; $vl.HorizontalAlignment = 'Center'; $vl.VerticalAlignment = 'Stretch'; $vl.IsHitTestVisible = $false
+        $vl.Stroke = $vGridBr; $vl.StrokeThickness = 1; $vl.StrokeDashArray = $dashH; $vl.SnapsToDevicePixels = $true
+        [Windows.Controls.Grid]::SetRow($vl, 0)
+        [void]$cg.Children.Add($vl)
+
+        # Столбик (ровный низ на оси + мягкое скругление только сверху) + подпись значения для выбранного
+        $barStack = New-Object Windows.Controls.StackPanel
+        $barStack.VerticalAlignment = 'Bottom'; $barStack.HorizontalAlignment = 'Center'
+        $barStack.Margin = [Windows.Thickness]::new(0, -18, 0, 1)
         $vTb = New-Object Windows.Controls.TextBlock
-        $vTb.Text = [string]$it.ValText; $vTb.FontSize = 9; $vTb.Foreground = [Windows.Media.Brushes]::Silver
-        $vTb.HorizontalAlignment = 'Center'; $vTb.Margin = [Windows.Thickness]::new(0, 0, 0, 4)
-        [void]$cg.Children.Add($vTb)
+        $vTb.Text = [string]$it.ValText; $vTb.FontSize = 9.5; $vTb.Foreground = $valBr
+        $vTb.HorizontalAlignment = 'Center'; $vTb.Margin = [Windows.Thickness]::new(0, 0, 0, 3)
+        $vTb.Visibility = 'Collapsed'; $vTb.IsHitTestVisible = $false
+        [void]$barStack.Children.Add($vTb)
+
         $candle = New-Object Windows.Controls.Border
-        $candle.Width = 26; $candle.Height = $ch
-        $candle.VerticalAlignment = 'Bottom'; $candle.HorizontalAlignment = 'Center'
-        $candle.CornerRadius = [Windows.CornerRadius]::new(5)
-        $candle.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString([string]$it.Hex))
-        [Windows.Controls.Grid]::SetRow($candle, 1)
-        [void]$cg.Children.Add($candle)
+        $candle.Width = 18; $candle.Height = $ch; $candle.HorizontalAlignment = 'Center'
+        $candle.CornerRadius = [Windows.CornerRadius]::new(3, 3, 0, 0)
+        $candle.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($dimHex))
+        [void]$barStack.Children.Add($candle)
+        [Windows.Controls.Grid]::SetRow($barStack, 0)
+        [void]$cg.Children.Add($barStack)
+
+        # Горизонтальная подпись по оси X
+        $shortLbl = ([string]$it.Label) -replace '^.+\s·\s(Основной)$', '$1'
         $lTb = New-Object Windows.Controls.TextBlock
-        $lTb.Text = [string]$it.Label; $lTb.FontSize = 9.5; $lTb.Foreground = [Windows.Media.Brushes]::Gainsboro
-        $lTb.TextWrapping = 'NoWrap'; $lTb.TextTrimming = 'CharacterEllipsis'; $lTb.MaxWidth = 110
-        $lTb.HorizontalAlignment = 'Right'; $lTb.VerticalAlignment = 'Top'; $lTb.IsHitTestVisible = $false
-        $lTb.RenderTransformOrigin = [Windows.Point]::new(1, 0)
-        $lTb.RenderTransform = New-Object Windows.Media.RotateTransform (-40)
-        $lTb.Margin = [Windows.Thickness]::new(-110, 6, 18, 0)
-        [Windows.Controls.Grid]::SetRow($lTb, 2)
+        $lTb.Text = $shortLbl; $lTb.FontSize = 9.5; $lTb.Foreground = $yBr
+        $lTb.TextWrapping = 'NoWrap'; $lTb.TextTrimming = 'CharacterEllipsis'
+        if ($useScroll) { $lTb.MaxWidth = ($colW - 6) }
+        $lTb.HorizontalAlignment = 'Center'; $lTb.VerticalAlignment = 'Top'; $lTb.IsHitTestVisible = $false
+        $lTb.Margin = [Windows.Thickness]::new(2, 6, 2, 0)
+        [Windows.Controls.Grid]::SetRow($lTb, 1)
         [void]$cg.Children.Add($lTb)
+
         $colB.Child = $cg
         $colB.Add_MouseLeftButtonUp({
             param($s, $e)
@@ -4126,12 +4230,14 @@ function Add-StatsCandles($items, $cards, [string]$id) {
             $e.Handled = $true
         })
         [void]$rowSp.Children.Add($colB)
-        $cols += $colB
+        $cols += [pscustomobject]@{ Key = [string]$it.Key; Bar = $candle; Label = $lTb; Val = $vTb; ActiveHex = [string]$it.Hex; DimHex = $dimHex }
     }
+
     $ctx.Cols = $cols
-    $rowSp.Margin = [Windows.Thickness]::new($leftPad, 0, 8, 2)
-    $sv.Content = $rowSp
-    $outer.Child = $sv
+    [void]$plotWrap.Children.Add($rowSp)
+    $sv.Content = $plotWrap
+    [void]$chartGrid.Children.Add($sv)
+    $outer.Child = $chartGrid
     [void]$StatsBody.Children.Add($outer)
     $detailHost = New-Object Windows.Controls.StackPanel
     $ctx.Host = $detailHost
@@ -4198,8 +4304,8 @@ function Get-RefreshUi([string]$which) {
             IdleTip = 'Пересчитать'
             BusyTip = 'Пересчёт статистики…'
             DimOp   = 0.58
-            Accent  = $(if ($isCdx) { '#5FD3A5' } else { '#8AA4FF' })
-            RingBg  = $(if ($isCdx) { '#183027' } else { '#1E2744' })
+            Accent  = $(if ($isCdx) { '#22BC88' } else { '#5AA9FA' })
+            RingBg  = $(if ($isCdx) { '#11372A' } else { '#1B2B3C' })
         }
     }
     $isCdxMain = ($script:Provider -eq 'codex')
@@ -4216,8 +4322,8 @@ function Get-RefreshUi([string]$which) {
         IdleTip = 'Обновить'
         BusyTip = 'Обновление…'
         DimOp   = 0.84
-        Accent  = $(if ($isCdxMain) { '#5FD3A5' } else { '#8AA4FF' })
-        RingBg  = $(if ($isCdxMain) { '#183027' } else { '#1E2744' })
+        Accent  = $(if ($isCdxMain) { '#22BC88' } else { '#5AA9FA' })
+        RingBg  = $(if ($isCdxMain) { '#11372A' } else { '#1B2B3C' })
     }
 }
 
@@ -4301,8 +4407,8 @@ function Complete-RefreshAnim([string]$which, [bool]$isError = $false) {
         $ui.Body.BeginAnimation([Windows.UIElement]::OpacityProperty, $undim)
     }
 
-    $fgHex = if ($isError) { '#FF8A8A' } else { '#5FD3A5' }
-    $bgHex = if ($isError) { '#321B1D' } else { '#162E25' }
+    $fgHex = if ($isError) { '#E08161' } else { '#22BC88' }
+    $bgHex = if ($isError) { '#3E2B24' } else { '#11372A' }
     $ui.Btn.ToolTip = if ($isError) { 'Ошибка обновления' } else { 'Обновлено' }
     $ui.Icon.Text = if ($isError) { [string][char]0xE783 } else { [string][char]0xE73E }
     $ui.Icon.FontWeight = 'Bold'
@@ -4468,18 +4574,18 @@ function Show-Stats([string]$id) {
 function Get-TileXaml([string]$label, [string]$value, [string]$sub, [string]$tip = '') {
     $tipAttr = if ($tip) { " ToolTip=`"$((Esc $tip) -replace "`n", '&#10;')`"" } else { '' }
     @"
-<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,8,8"$tipAttr>
+<Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,8,8"$tipAttr>
   <StackPanel>
-    <TextBlock Text="$(Esc $label)" FontSize="11.5" Foreground="#8E8E96"/>
+    <TextBlock Text="$(Esc $label)" FontSize="11.5" Foreground="#A2A19C"/>
     <TextBlock Text="$(Esc $value)" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0"/>
-    <TextBlock Text="$(Esc $sub)" FontSize="11" Foreground="#6E6E76" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Text="$(Esc $sub)" FontSize="11" Foreground="#7C7C74" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
   </StackPanel>
 </Border>
 "@
 }
 
 function Get-SectionXaml([string]$text) {
-    "<TextBlock Text=`"$(Esc $text)`" FontSize=`"12`" Foreground=`"#8E8E96`" Margin=`"2,10,0,6`"/>"
+    "<TextBlock Text=`"$(Esc $text)`" FontSize=`"12`" Foreground=`"#A2A19C`" Margin=`"2,10,0,6`"/>"
 }
 
 function Get-StatsAccountLabel([string]$accId) {
@@ -4514,11 +4620,11 @@ function Update-SelectedStatsDay {
         $isSel = ($selKey -and $k -eq $selKey)
         $c.SelBg.Visibility = if ($isSel) { 'Visible' } else { 'Collapsed' }
         if ($c.GemSeg) {
-            $gHex = if ($isSel) { '#BCCBFF' } else { '#8AA4FF' }
+            $gHex = if ($isSel) { '#7DC0FF' } else { '#5AA9FA' }
             $c.GemSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($gHex))
         }
         if ($c.GptSeg) {
-            $cHex = if ($isSel) { '#8FE8C4' } else { '#5FD3A5' }
+            $cHex = if ($isSel) { '#19C58D' } else { '#22BC88' }
             $c.GptSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($cHex))
         }
         if ($c.SingleBar) {
@@ -4584,7 +4690,7 @@ function Render-Stats {
     $data = $script:StatsData[$script:StatsKey]
     if (-not $data -or $script:StatsError) {
         $msg = if ($script:StatsError) { $script:StatsError } elseif ($script:StatsLoading) { 'Считаем статистику…' } else { 'Нет данных.' }
-        Add-StatsXaml "<TextBlock Text=`"$(Esc $msg)`" Foreground=`"#8E8E96`" Margin=`"2,16,0,0`" TextWrapping=`"Wrap`"/>"
+        Add-StatsXaml "<TextBlock Text=`"$(Esc $msg)`" Foreground=`"#A2A19C`" Margin=`"2,16,0,0`" TextWrapping=`"Wrap`"/>"
         return
     }
 
@@ -4597,7 +4703,7 @@ function Render-Stats {
     $incGemini = if ($isMixedMode) { [bool]$SvcGemini.IsChecked } else { $script:StatsProvider -ne 'codex' }
     $incCodex  = if ($isMixedMode) { [bool]$SvcCodex.IsChecked }  else { $script:StatsProvider -eq 'codex' }
     if ($isMixedMode -and -not $incGemini -and -not $incCodex) {
-        Add-StatsXaml "<TextBlock Text=`"Выберите хотя бы один сервис (Gemini или Codex).`" Foreground=`"#8E8E96`" Margin=`"2,16,0,0`" TextWrapping=`"Wrap`"/>"
+        Add-StatsXaml "<TextBlock Text=`"Выберите хотя бы один сервис (Gemini или Codex).`" Foreground=`"#A2A19C`" Margin=`"2,16,0,0`" TextWrapping=`"Wrap`"/>"
         return
     }
     $showMixedVisual = $isMixedMode -and $incGemini -and $incCodex
@@ -4712,25 +4818,57 @@ function Render-Stats {
              (Get-TileXaml 'Разговоры' ([string]$convCount) $genSub)
     Add-StatsXaml "<UniformGrid Columns=`"2`" Margin=`"0,4,-8,0`">$tiles</UniformGrid>"
 
-    # примерная стоимость по API
-    $costParts = @("вход $(Format-Usd $costTot.In)", "кеш $(Format-Usd $costTot.Cache)")
-    if ($costTot.Cw -ge 0.005) { $costParts += "запись кеша $(Format-Usd $costTot.Cw)" }
-    $costParts += "выход $(Format-Usd $costTot.Out)"
+    # примерная стоимость по API (стиль Cost Estimation из референса)
     $costVal = if ($costTot.Total -ge 0.005) { "~$(Format-Usd $costTot.Total)" } else { '$0.00' }
-    $costTip = "Оценка стоимости всех токенов по публичным тарифам API (вход, кеш, выход) для каждой модели."
+    $costTip = "Оценка стоимости всех токенов по публичным тарифам API (вход, выход, кеш) для каждой модели."
     if ($costTot.HasApprox) { $costTip += "`nДля части неизвестных моделей использован средний ориентировочный тариф." }
+    $costRows = @(
+        [pscustomobject]@{ Label = 'Вход';        Val = [double]$costTot.In;    TxtCol = '#BC8473'; BarCol = '#DD7A50'; Show = $true }
+        [pscustomobject]@{ Label = 'Выход';       Val = [double]$costTot.Out;   TxtCol = '#22BC88'; BarCol = '#22BC88'; Show = $true }
+        [pscustomobject]@{ Label = 'Чтение кеша'; Val = [double]$costTot.Cache; TxtCol = '#EABA34'; BarCol = '#AD800B'; Show = $true }
+        [pscustomobject]@{ Label = 'Запись кеша'; Val = [double]$costTot.Cw;    TxtCol = '#8E59C5'; BarCol = '#8A58B1'; Show = ($costTot.Cw -ge 0.005) }
+    )
+    $costRowsXaml = ''
+    $costBarCols = ''
+    $costBarSegs = ''
+    $costSumBar = [math]::Max(($costTot.In + $costTot.Out + $costTot.Cache + $costTot.Cw), 0.0)
+    $segIdx = 0
+    foreach ($cr in $costRows) {
+        if (-not $cr.Show) { continue }
+        $costRowsXaml += @"
+<Grid Margin="0,2,0,0">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <TextBlock Text="$(Esc $cr.Label)" FontSize="11.5" Foreground="#A2A19C"/>
+  <TextBlock Grid.Column="1" Text="$(Esc (Format-Usd $cr.Val))" FontSize="11.5" FontWeight="SemiBold" Foreground="$($cr.TxtCol)"/>
+</Grid>
+"@
+        if ($costSumBar -gt 0 -and $cr.Val -gt 0) {
+            $wStar = [math]::Max($cr.Val / $costSumBar, 0.008)
+            $costBarCols += "<ColumnDefinition Width=`"$($wStar.ToString('0.####', $inv))*`"/>"
+            $costBarSegs += "<Border Grid.Column=`"$segIdx`" Background=`"$($cr.BarCol)`"/>"
+            $segIdx++
+        }
+    }
+    $costBarXaml = if ($segIdx -gt 0) {
+        "<Border CornerRadius=`"3`" Height=`"6`" ClipToBounds=`"True`" Background=`"#2A2927`" Margin=`"0,8,0,0`"><Grid><Grid.ColumnDefinitions>$costBarCols</Grid.ColumnDefinitions>$costBarSegs</Grid></Border>"
+    } else {
+        "<Border CornerRadius=`"3`" Height=`"6`" Background=`"#2A2927`" Margin=`"0,8,0,0`"/>"
+    }
     Add-StatsXaml @"
-<Border Background="#16201D" BorderBrush="#243B33" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8" ToolTip="$(Esc $costTip)">
+<Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="13,11" Margin="0,0,0,8" ToolTip="$(Esc $costTip)">
   <StackPanel>
-    <Grid>
+    <Grid Margin="0,0,0,7">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock Text="Примерно по API" FontSize="11.5" Foreground="#8CCCB2" VerticalAlignment="Center"/>
-      <Border Grid.Column="1" CornerRadius="5" Background="#1E2F29" Padding="6,2">
-        <TextBlock Text="эквивалент API" FontSize="10" Foreground="#7CC4A8"/>
-      </Border>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="Примерно по API" FontSize="12.5" FontWeight="SemiBold" Foreground="#D7D4CD" VerticalAlignment="Center"/>
+        <Border CornerRadius="5" Background="#2A2925" Padding="6,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="эквивалент API" FontSize="10" Foreground="#A2A19C"/>
+        </Border>
+      </StackPanel>
+      <TextBlock Grid.Column="1" Text="$(Esc $costVal)" FontSize="17" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
     </Grid>
-    <TextBlock Text="$(Esc $costVal)" FontSize="22" FontWeight="SemiBold" Foreground="#5FD3A5" Margin="0,2,0,0"/>
-    <TextBlock Text="$(Esc ($costParts -join ' · '))" FontSize="11" Foreground="#88A89B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+    $costRowsXaml
+    $costBarXaml
   </StackPanel>
 </Border>
 "@
@@ -4747,27 +4885,27 @@ function Render-Stats {
         $gTxt = "Gemini · $gPct% ($(Format-Num $provSum.GTok) · ~$(Format-Usd $provSum.GCost))"
         $cTxt = "GPT · $cPct% ($(Format-Num $provSum.CTok) · ~$(Format-Usd $provSum.CCost))"
         Add-StatsXaml @"
-<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,8">
+<Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,8">
   <StackPanel>
     <Grid Margin="0,0,0,7">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Ellipse Width="7" Height="7" Fill="#8AA4FF" Margin="0,0,6,0" VerticalAlignment="Center"/>
-        <TextBlock Text="$(Esc $gTxt)" FontSize="11.5" Foreground="#C9D4FF" TextTrimming="CharacterEllipsis"/>
+        <Ellipse Width="7" Height="7" Fill="#5AA9FA" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock Text="$(Esc $gTxt)" FontSize="11.5" Foreground="#D7D4CD" TextTrimming="CharacterEllipsis"/>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-        <Ellipse Width="7" Height="7" Fill="#5FD3A5" Margin="0,0,6,0" VerticalAlignment="Center"/>
-        <TextBlock Text="$(Esc $cTxt)" FontSize="11.5" Foreground="#A9EBD0"/>
+        <Ellipse Width="7" Height="7" Fill="#22BC88" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock Text="$(Esc $cTxt)" FontSize="11.5" Foreground="#22BC88"/>
       </StackPanel>
     </Grid>
-    <Border CornerRadius="3" Height="6" ClipToBounds="True" Background="#2A2A31">
+    <Border CornerRadius="3" Height="6" ClipToBounds="True" Background="#2A2927">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="$($gBarW.ToString('0.###', $inv))*"/>
           <ColumnDefinition Width="$($cBarW.ToString('0.###', $inv))*"/>
         </Grid.ColumnDefinitions>
-        <Border Grid.Column="0" Background="#8AA4FF"/>
-        <Border Grid.Column="1" Background="#5FD3A5"/>
+        <Border Grid.Column="0" Background="#5AA9FA"/>
+        <Border Grid.Column="1" Background="#22BC88"/>
       </Grid>
     </Border>
   </StackPanel>
@@ -4846,12 +4984,14 @@ function Render-Stats {
             $recFile = Join-Path $env:LOCALAPPDATA 'MultiGravity\records.json'
             $recKey = "$($script:StatsKey)|$([int]$incGemini)$([int]$incCodex)|$hm"
             $recs = @{}
-            try {
-                if (Test-Path $recFile) {
-                    $recObj = Get-Content $recFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                    foreach ($rp in $recObj.PSObject.Properties) { $recs[$rp.Name] = $rp.Value }
-                }
-            } catch { }
+            if (-not $Snapshot) {
+                try {
+                    if (Test-Path $recFile) {
+                        $recObj = Get-Content $recFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        foreach ($rp in $recObj.PSObject.Properties) { $recs[$rp.Name] = $rp.Value }
+                    }
+                } catch { }
+            }
             $bestK = $null; $bestV = 0.0
             for ($i = $days - 1; $i -ge 0; $i--) {
                 $bk = $today.AddDays(-$i).ToString('yyyy-MM-dd')
@@ -4862,10 +5002,12 @@ function Render-Stats {
             if ($bestK -and (-not $rec -or $bestV -gt [double]$rec.v)) {
                 $rec = [pscustomobject]@{ d = $bestK; v = $bestV }
                 $recs[$recKey] = $rec
-                try {
-                    $null = New-Item -ItemType Directory -Force -Path (Split-Path $recFile)
-                    [IO.File]::WriteAllText($recFile, ($recs | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
-                } catch { }
+                if (-not $Snapshot) {
+                    try {
+                        $null = New-Item -ItemType Directory -Force -Path (Split-Path $recFile)
+                        [IO.File]::WriteAllText($recFile, ($recs | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+                    } catch { }
+                }
             }
             $recDay = ''; $recVal = 0.0
             if ($rec) {
@@ -4893,19 +5035,19 @@ function Render-Stats {
             $lvlT = @(0.28, 0.5, 0.75, 1.0)
         }
         $firstLabel = $today.AddDays(-($days - 1)).ToString('d MMM')
-        $accentColor = if ($showCodexAccent) { '#5FD3A5' } else { '#8AA4FF' }
-        $activeBarHex = if ($showCodexAccent) { '#8FE8C4' } else { '#BCCBFF' }
-        $selBgHex = if ($showCodexAccent) { '#1D2C27' } else { '#24283A' }
+        $accentColor = if ($showCodexAccent) { '#22BC88' } else { '#5AA9FA' }
+        $activeBarHex = if ($showCodexAccent) { '#19C58D' } else { '#7DC0FF' }
+        $selBgHex = if ($showCodexAccent) { '#11372A' } else { '#1B2B3C' }
         $legendXaml = if ($showMixedVisual) {
-            '<StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0"><Ellipse Width="6" Height="6" Fill="#8AA4FF" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="Gemini" FontSize="10.5" Foreground="#8E8E96" Margin="0,0,8,0"/><Ellipse Width="6" Height="6" Fill="#5FD3A5" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="GPT" FontSize="10.5" Foreground="#8E8E96"/></StackPanel>'
+            '<StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0"><Ellipse Width="6" Height="6" Fill="#5AA9FA" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="Gemini" FontSize="10.5" Foreground="#A2A19C" Margin="0,0,8,0"/><Ellipse Width="6" Height="6" Fill="#22BC88" Margin="0,0,4,0" VerticalAlignment="Center"/><TextBlock Text="GPT" FontSize="10.5" Foreground="#A2A19C"/></StackPanel>'
         } else { '' }
 
-        $rightHeaderXaml = '<TextBlock Grid.Column="1" Text="нажмите на день" FontSize="11" Foreground="#64646C" VerticalAlignment="Center"/>'
-        $gridXaml = "<UniformGrid x:Name=`"ActGrid`" Rows=`"1`" Columns=`"$days`" Height=`"58`"/>"
+        $rightHeaderXaml = '<TextBlock Grid.Column="1" Text="нажмите на день" FontSize="11" Foreground="#5A5955" VerticalAlignment="Center"/>'
+        $gridXaml = "<Border BorderBrush=`"#3F3F3F`" BorderThickness=`"0,0,0,1`"><UniformGrid x:Name=`"ActGrid`" Rows=`"1`" Columns=`"$days`" Height=`"66`"/></Border>"
         $footerXaml = @"
 <Grid Margin="2,6,2,0">
-  <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76"/>
-  <TextBlock Text="сегодня" FontSize="11" Foreground="#6E6E76" HorizontalAlignment="Right"/>
+  <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#7C7C74"/>
+  <TextBlock Text="сегодня" FontSize="11" Foreground="#7C7C74" HorizontalAlignment="Right"/>
 </Grid>
 "@
         if ($useHeat) {
@@ -4913,14 +5055,14 @@ function Render-Stats {
             $gridXaml = '<ScrollViewer x:Name="HeatScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False"><Grid x:Name="ActGrid" HorizontalAlignment="Left"/></ScrollViewer>'
             $footerXaml = @"
 <Grid Margin="2,6,2,0">
-  <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#6E6E76" VerticalAlignment="Center"/>
+  <TextBlock Text="$(Esc $firstLabel)" FontSize="11" Foreground="#7C7C74" VerticalAlignment="Center"/>
   <StackPanel x:Name="HeatLegend" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"/>
 </Grid>
 "@
         }
 
         if ($useHeat) {
-            $footerXaml = "<StackPanel>$footerXaml<TextBlock x:Name=`"RecordText`" FontSize=`"11.5`" Foreground=`"#F5C451`" Margin=`"2,6,0,0`"/></StackPanel>"
+            $footerXaml = "<StackPanel>$footerXaml<TextBlock x:Name=`"RecordText`" FontSize=`"11.5`" Foreground=`"#EABA34`" Margin=`"2,6,0,0`"/></StackPanel>"
         }
         $daySection = [Windows.Markup.XamlReader]::Parse(@"
 <StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -4928,24 +5070,24 @@ function Render-Stats {
   <Grid Margin="2,10,2,6">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <TextBlock Text="Активность по дням" FontSize="12" Foreground="#8E8E96" VerticalAlignment="Center"/>
+      <TextBlock Text="Активность по дням" FontSize="12" Foreground="#A2A19C" VerticalAlignment="Center"/>
       $legendXaml
     </StackPanel>
     $rightHeaderXaml
   </Grid>
-  <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="10,10,10,8">
+  <Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="10,10,10,8">
     <StackPanel>
       $gridXaml
       $footerXaml
-      <Border x:Name="DayDetailBox" BorderBrush="#25252B" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0" Visibility="Collapsed">
+      <Border x:Name="DayDetailBox" BorderBrush="#292927" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0" Visibility="Collapsed">
         <StackPanel>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="DayDetailDate" FontSize="12" FontWeight="SemiBold" Foreground="#ECECEE" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="DayDetailDate" FontSize="12" FontWeight="SemiBold" Foreground="#D7D4CD" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="DayDetailTokens" Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" Foreground="$accentColor" Margin="8,0,0,0"/>
           </Grid>
-          <TextBlock x:Name="DayDetailSub" FontSize="11" Foreground="#9A9AA2" Margin="0,3,0,0" TextWrapping="Wrap"/>
-          <TextBlock x:Name="DayDetailAccs" FontSize="11" Foreground="#787882" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+          <TextBlock x:Name="DayDetailSub" FontSize="11" Foreground="#A2A19C" Margin="0,3,0,0" TextWrapping="Wrap"/>
+          <TextBlock x:Name="DayDetailAccs" FontSize="11" Foreground="#7C7C74" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
         </StackPanel>
       </Border>
     </StackPanel>
@@ -4972,7 +5114,7 @@ function Render-Stats {
             $dowAll = @('Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс')
             for ($w = 0; $w -lt 7; $w++) {
                 $dl = New-Object Windows.Controls.TextBlock
-                $dl.Text = $dowAll[$w]; $dl.FontSize = 10.5; $dl.Foreground = [Windows.Media.Brushes]::Gray
+                $dl.Text = $dowAll[$w]; $dl.FontSize = 10.5; $dl.Foreground = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74')))
                 $dl.HorizontalAlignment = 'Center'; $dl.VerticalAlignment = 'Center'
                 [Windows.Controls.Grid]::SetRow($dl, 0)
                 [Windows.Controls.Grid]::SetColumn($dl, $w)
@@ -4998,7 +5140,7 @@ function Render-Stats {
             $dowNames = @{ 0 = 'Пн'; 2 = 'Ср'; 4 = 'Пт' }
             foreach ($dk2 in $dowNames.Keys) {
                 $dl = New-Object Windows.Controls.TextBlock
-                $dl.Text = $dowNames[$dk2]; $dl.FontSize = 10; $dl.Foreground = [Windows.Media.Brushes]::Gray
+                $dl.Text = $dowNames[$dk2]; $dl.FontSize = 10; $dl.Foreground = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74')))
                 $dl.VerticalAlignment = 'Center'; $dl.Margin = [Windows.Thickness]::new(0, 0, 5, 0)
                 [Windows.Controls.Grid]::SetRow($dl, $dk2 + 1)
                 [void]$actGrid.Children.Add($dl)
@@ -5027,16 +5169,16 @@ function Render-Stats {
             $busy = $min -gt 0 -or $req -gt 0 -or $tok -gt 0
 
             $h = if ($busy -and $maxTokD -gt 0) { [math]::Max(4, 56 * $tok / $maxTokD) } elseif ($busy -and $maxMin -gt 0) { [math]::Max(4, 56 * $min / $maxMin) } elseif ($busy) { 4 } else { 2 }
-            $color = if ($busy) { $accentColor } else { '#2A2A31' }
+            $color = if ($busy) { $accentColor } else { '#2A2927' }
             if ($useHeat) {
                 $mv = [double](& $metricOf $k)
                 $lvl = if ($mv -le 0) { 0 } else { 1 + [int]($mv -gt $q[0]) + [int]($mv -gt $q[1]) + [int]($mv -gt $q[2]) }
                 $isC = if (($gMin + $cMin) -gt 0) { $cMin -gt $gMin } else { $cTok -gt $gTok }
-                $dayAccent = if ($showMixedVisual -and $isC) { '#5FD3A5' } else { $accentColor }
-                $color = if ($lvl -eq 0) { '#2A2A31' } else { & $lerpHex '#262630' $dayAccent ($lvlT[$lvl - 1]) }
+                $dayAccent = if ($showMixedVisual -and $isC) { '#22BC88' } else { $accentColor }
+                $color = if ($lvl -eq 0) { '#2A2927' } else { & $lerpHex '#2A2927' $dayAccent ($lvlT[$lvl - 1]) }
             }
-            $selBarColor = if ($busy) { $activeBarHex } else { '#525260' }
-            if ($useHeat -and $recDay -and $k -eq $recDay) { $color = '#F5C451'; $selBarColor = '#FFE08A' }
+            $selBarColor = if ($busy) { $activeBarHex } else { '#5A5955' }
+            if ($useHeat -and $recDay -and $k -eq $recDay) { $color = '#EABA34'; $selBarColor = '#EABA34' }
             $tip = if ($busy) {
                 $tLines = @("$($day.ToString('d MMMM, dddd'))", "Активность: $(Format-Minutes $min)")
                 if ($showMixedVisual -and (($gMin -gt 0 -or $gTok -gt 0) -and ($cMin -gt 0 -or $cTok -gt 0))) {
@@ -5075,8 +5217,9 @@ function Render-Stats {
             $bar = New-Object Windows.Controls.Border
             $bar.VerticalAlignment = 'Bottom'
             $bar.Height = $h
-            $bar.CornerRadius = [Windows.CornerRadius]::new(2)
-            $bar.Margin = [Windows.Thickness]::new(1.5, 0, 1.5, 0)
+            $bar.CornerRadius = [Windows.CornerRadius]::new(3, 3, 0, 0)
+            $bar.Width = 18
+            $bar.Margin = [Windows.Thickness]::new(0)
             if ($useHeat) {
                 $bar.VerticalAlignment = 'Center'; $bar.HorizontalAlignment = 'Center'
                 $bar.Width = $cs; $bar.Height = $cs
@@ -5088,7 +5231,7 @@ function Render-Stats {
                     $bar.CornerRadius = [Windows.CornerRadius]::new(6)
                     $bar.Margin = [Windows.Thickness]::new(2)
                 }
-                $selBg.BorderBrush = [Windows.Media.Brushes]::WhiteSmoke
+                $selBg.BorderBrush = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#FFFFFF')))
                 $selBg.BorderThickness = [Windows.Thickness]::new(1.5)
                 $selBg.Background = [Windows.Media.Brushes]::Transparent
             }
@@ -5110,20 +5253,20 @@ function Render-Stats {
                     [void]$stackGrid.RowDefinitions.Add($rd1)
                     [void]$stackGrid.RowDefinitions.Add($rd2)
                     $gemSeg = New-Object Windows.Controls.Border
-                    $gemSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+                    $gemSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5AA9FA'))
                     [Windows.Controls.Grid]::SetRow($gemSeg, 0)
                     $gptSeg = New-Object Windows.Controls.Border
-                    $gptSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5FD3A5'))
+                    $gptSeg.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#22BC88'))
                     [Windows.Controls.Grid]::SetRow($gptSeg, 1)
                     [void]$stackGrid.Children.Add($gemSeg)
                     [void]$stackGrid.Children.Add($gptSeg)
                     $bar.Child = $stackGrid
                 } elseif ($cw -gt 0) {
                     $gptSeg = $bar
-                    $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5FD3A5'))
+                    $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#22BC88'))
                 } else {
                     $gemSeg = $bar
-                    $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+                    $bar.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5AA9FA'))
                 }
             } else {
                 $singleBar = $bar
@@ -5163,7 +5306,7 @@ function Render-Stats {
                     $lastMonth = $day.Month
                     if ($col -gt 0 -or $day.AddDays(14).Month -eq $day.Month) {
                         $ml = New-Object Windows.Controls.TextBlock
-                        $ml.Text = $day.ToString('MMM'); $ml.FontSize = 10; $ml.Foreground = [Windows.Media.Brushes]::Gray
+                        $ml.Text = $day.ToString('MMM'); $ml.FontSize = 10; $ml.Foreground = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74')))
                         [Windows.Controls.Grid]::SetRow($ml, 0)
                         [Windows.Controls.Grid]::SetColumn($ml, $col + 1)
                         [Windows.Controls.Grid]::SetColumnSpan($ml, 3)
@@ -5198,24 +5341,24 @@ function Render-Stats {
                 $chipB.Background = if ($isSelChip) { $selBgBrush } else { [Windows.Media.Brushes]::Transparent }
                 $chipT = New-Object Windows.Controls.TextBlock
                 $chipT.Text = $mc[1]; $chipT.FontSize = 11
-                $chipT.Foreground = if ($isSelChip) { [Windows.Media.Brushes]::WhiteSmoke } else { [Windows.Media.Brushes]::Gray }
+                $chipT.Foreground = if ($isSelChip) { (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#FFFFFF'))) } else { (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74'))) }
                 $chipB.Child = $chipT
                 $chipB.Add_MouseLeftButtonUp({ param($s, $e) $script:StatsHeatMetric = [string]$s.Tag; Render-Stats; $e.Handled = $true })
                 [void]$chipHost.Children.Add($chipB)
             }
             $leg = $daySection.FindName('HeatLegend')
             $lt1 = New-Object Windows.Controls.TextBlock
-            $lt1.Text = 'меньше'; $lt1.FontSize = 10.5; $lt1.Foreground = [Windows.Media.Brushes]::Gray; $lt1.Margin = [Windows.Thickness]::new(0, 0, 4, 0)
+            $lt1.Text = 'меньше'; $lt1.FontSize = 10.5; $lt1.Foreground = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74'))); $lt1.Margin = [Windows.Thickness]::new(0, 0, 4, 0)
             [void]$leg.Children.Add($lt1)
             foreach ($lv in 0..4) {
                 $lc = New-Object Windows.Controls.Border
                 $lc.Width = 10; $lc.Height = 10; $lc.CornerRadius = [Windows.CornerRadius]::new(2); $lc.Margin = [Windows.Thickness]::new(1.5, 0, 1.5, 0)
-                $lhex = if ($lv -eq 0) { '#2A2A31' } else { & $lerpHex '#262630' $accentColor ($lvlT[$lv - 1]) }
+                $lhex = if ($lv -eq 0) { '#2A2927' } else { & $lerpHex '#2A2927' $accentColor ($lvlT[$lv - 1]) }
                 $lc.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($lhex))
                 [void]$leg.Children.Add($lc)
             }
             $lt2 = New-Object Windows.Controls.TextBlock
-            $lt2.Text = 'больше'; $lt2.FontSize = 10.5; $lt2.Foreground = [Windows.Media.Brushes]::Gray; $lt2.Margin = [Windows.Thickness]::new(4, 0, 0, 0)
+            $lt2.Text = 'больше'; $lt2.FontSize = 10.5; $lt2.Foreground = (New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#7C7C74'))); $lt2.Margin = [Windows.Thickness]::new(4, 0, 0, 0)
             [void]$leg.Children.Add($lt2)
 
             $rt = $daySection.FindName('RecordText')
@@ -5290,17 +5433,19 @@ function Render-Stats {
                 if ($x.Gen -gt 0) { $aParts += "генерация $(Format-Secs $x.Gen)" }
                 $aLine = $aParts -join ' · '
                 $aRight = "$(Format-Num $tok) токенов · ~$(Format-Usd $x.Cost)"
-                $accBarColor = if ($x.IsCodex) { '#5FD3A5' } elseif ($isMixedMode) { '#8AA4FF' } else { '#5FD3A5' }
+                $aTokTxt = "$(Format-Num $tok) токенов"
+                $aCostTxt = "~$(Format-Usd $x.Cost)"
+                $accBarColor = if ($x.IsCodex) { '#22BC88' } else { '#5AA9FA' }
                 $accCardXaml = @"
-<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+<Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
   <StackPanel>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock Text="$(Esc $aName)" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-      <TextBlock Grid.Column="1" Text="$(Esc $aRight)" Foreground="#C9C9CF" Margin="8,0,0,0"/>
+      <TextBlock Text="$(Esc $aName)" FontWeight="SemiBold" Foreground="#D7D4CD" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Grid.Column="1" Margin="8,0,0,0"><Run Text="$(Esc $aTokTxt)" Foreground="#A2A19C"/><Run Text=" · " Foreground="#5A5955"/><Run Text="$(Esc $aCostTxt)" Foreground="#22BC88" FontWeight="SemiBold"/></TextBlock>
     </Grid>
     <Grid Height="5" Margin="0,8,0,8">
-      <Border CornerRadius="2.5" Background="#2A2A31"/>
+      <Border CornerRadius="2.5" Background="#2A2927"/>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="$($frac.ToString('0.###', $inv))*"/>
@@ -5309,7 +5454,7 @@ function Render-Stats {
         <Border CornerRadius="2.5" Background="$accBarColor"/>
       </Grid>
     </Grid>
-    <TextBlock Text="$(Esc $aLine)" FontSize="11.5" Foreground="#9A9AA2" TextWrapping="Wrap"/>
+    <TextBlock Text="$(Esc $aLine)" FontSize="11.5" Foreground="#A2A19C" TextWrapping="Wrap"/>
   </StackPanel>
 </Border>
 "@
@@ -5331,7 +5476,7 @@ function Render-Stats {
     # по моделям (сгруппировано по базовой модели с распределением по уровням мышления)
     $list = @($modelGroups.Values | Sort-Object { $_.In + $_.Cache + $_.Out } -Descending)
     if (-not $list.Count) {
-        Add-StatsXaml "<TextBlock Text=`"За этот период запросов к моделям не было.`" Foreground=`"#8E8E96`" Margin=`"2,14,0,0`"/>"
+        Add-StatsXaml "<TextBlock Text=`"За этот период запросов к моделям не было.`" Foreground=`"#A2A19C`" Margin=`"2,14,0,0`"/>"
     } else {
         $maxTok = ($list | ForEach-Object { $_.In + $_.Cache + $_.Out } | Measure-Object -Maximum).Maximum
         $view = Add-StatsSectionHeader 'По моделям' 'models'
@@ -5351,8 +5496,8 @@ function Render-Stats {
             if ($m.Rate.Cw -gt 0) { $rateTip += " · запись кеша $(Format-Usd $m.Rate.Cw)" }
             if ($m.Rate.Approx) { $rateTip += ' (ориентировочный)' }
 
-            $barColor = if ($m.IsGpt -or $script:StatsProvider -eq 'codex') { '#5FD3A5' } else { '#8AA4FF' }
-            $subBarColor = if ($m.IsGpt -or $script:StatsProvider -eq 'codex') { '#45B88B' } else { '#6E8BFF' }
+            $barColor = if ($m.IsGpt -or $script:StatsProvider -eq 'codex') { '#22BC88' } else { '#5AA9FA' }
+            $subBarColor = if ($m.IsGpt -or $script:StatsProvider -eq 'codex') { '#0CA370' } else { '#3D85D6' }
 
             $lvlList = @($m.Levels.Values | Sort-Object { $_.In + $_.Cache + $_.Out } -Descending)
             $titleText = if ($lvlList.Count -eq 1 -and $lvlList[0].RawLevel) { "$($m.Group) ($($lvlList[0].RawLevel))" } else { $m.Group }
@@ -5364,18 +5509,19 @@ function Render-Stats {
                     $share = if ($tok -gt 0) { $lvTok / $tok } else { 0.0 }
                     $sharePct = [int][math]::Round($share * 100)
                     $lvBar = [math]::Max($share, 0.004)
-                    $lvRight = "$sharePct% · $(Format-Num $lvTok) · ~$(Format-Usd $lv.Cost)"
+                    $lvLeftStat = "$sharePct% · $(Format-Num $lvTok)"
+                    $lvCostTxt = "~$(Format-Usd $lv.Cost)"
                     $lvTip = "$($lv.Level): $(Format-Num $lv.N) $(Get-Plural ([int]$lv.N) 'запрос' 'запроса' 'запросов') · вход $(Format-Num $lv.In) · кеш $(Format-Num $lv.Cache) · выход $(Format-Num $lv.Out)"
                     if ($lv.Gen -gt 0) { $lvTip += " · генерация $(Format-Secs $lv.Gen)" }
                     $subRows += @"
 <StackPanel Margin="0,6,0,0" ToolTip="$(Esc $lvTip)" Background="Transparent">
   <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock Text="$(Esc $lv.Level)" FontSize="11.5" Foreground="#D4D4DC" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-    <TextBlock Grid.Column="1" Text="$(Esc $lvRight)" FontSize="11" Foreground="#9A9AA2" Margin="8,0,0,0"/>
+    <TextBlock Text="$(Esc $lv.Level)" FontSize="11.5" Foreground="#D7D4CD" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Grid.Column="1" FontSize="11" Margin="8,0,0,0"><Run Text="$(Esc $lvLeftStat)" Foreground="#A2A19C"/><Run Text=" · " Foreground="#5A5955"/><Run Text="$(Esc $lvCostTxt)" Foreground="#22BC88"/></TextBlock>
   </Grid>
   <Grid Height="3.5" Margin="0,3,0,0">
-    <Border CornerRadius="1.75" Background="#25252D"/>
+    <Border CornerRadius="1.75" Background="#232323"/>
     <Grid>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="$($lvBar.ToString('0.###', $inv))*"/>
@@ -5387,21 +5533,22 @@ function Render-Stats {
 </StackPanel>
 "@
                 }
-                $subXaml = "<Border BorderBrush=`"#25252B`" BorderThickness=`"0,1,0,0`" Margin=`"0,8,0,0`" Padding=`"0,2,0,0`"><StackPanel>$subRows</StackPanel></Border>"
+                $subXaml = "<Border BorderBrush=`"#232323`" BorderThickness=`"0,1,0,0`" Margin=`"0,8,0,0`" Padding=`"0,2,0,0`"><StackPanel>$subRows</StackPanel></Border>"
             }
 
-            $mRight = "$(Format-Num $tok) токенов · ~$(Format-Usd $m.Cost)"
-            $line2Xaml = if ($parts.Count) { "<TextBlock Text=`"$(Esc ($parts -join ' · '))`" FontSize=`"11.5`" Foreground=`"#9A9AA2`" TextWrapping=`"Wrap`" Margin=`"0,2,0,0`"/>" } else { '' }
+            $mTokTxt = "$(Format-Num $tok) токенов"
+            $mCostTxt = "~$(Format-Usd $m.Cost)"
+            $line2Xaml = if ($parts.Count) { "<TextBlock Text=`"$(Esc ($parts -join ' · '))`" FontSize=`"11.5`" Foreground=`"#A2A19C`" TextWrapping=`"Wrap`" Margin=`"0,2,0,0`"/>" } else { '' }
             $cardXaml = @"
-<Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8" ToolTip="$(Esc $rateTip)">
+<Border Background="#181816" BorderBrush="#292927" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8" ToolTip="$(Esc $rateTip)">
   <StackPanel>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock Text="$(Esc $titleText)" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-      <TextBlock Grid.Column="1" Text="$(Esc $mRight)" Foreground="#C9C9CF" Margin="8,0,0,0"/>
+      <TextBlock Text="$(Esc $titleText)" FontWeight="SemiBold" Foreground="#D7D4CD" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Grid.Column="1" Margin="8,0,0,0"><Run Text="$(Esc $mTokTxt)" Foreground="#A2A19C"/><Run Text=" · " Foreground="#5A5955"/><Run Text="$(Esc $mCostTxt)" Foreground="#22BC88" FontWeight="SemiBold"/></TextBlock>
     </Grid>
     <Grid Height="5" Margin="0,8,0,8">
-      <Border CornerRadius="2.5" Background="#2A2A31"/>
+      <Border CornerRadius="2.5" Background="#2A2927"/>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="$($frac.ToString('0.###', $inv))*"/>
@@ -5410,7 +5557,7 @@ function Render-Stats {
         <Border CornerRadius="2.5" Background="$barColor"/>
       </Grid>
     </Grid>
-    <TextBlock Text="$(Esc $line1)" FontSize="11.5" Foreground="#9A9AA2" TextWrapping="Wrap"/>
+    <TextBlock Text="$(Esc $line1)" FontSize="11.5" Foreground="#A2A19C" TextWrapping="Wrap"/>
     $line2Xaml
     $subXaml
   </StackPanel>
@@ -5433,7 +5580,7 @@ function Render-Stats {
                 }
                 [pscustomobject]@{
                     Key = [string]$m.Group; Label = (([string]$m.Group) -replace '^(Gemini|Claude)\s+', ''); Tok = $tok
-                    ValText = (Format-Num $tok); Hex = $(if ($isG) { '#5FD3A5' } else { '#8AA4FF' }); Tip = ($tipLines -join "`n")
+                    ValText = (Format-Num $tok); Hex = $(if ($isG) { '#22BC88' } else { '#5AA9FA' }); Tip = ($tipLines -join "`n")
                 }
             })
             Add-StatsCandles $items $cardMap 'models'
@@ -5453,7 +5600,7 @@ function Render-Stats {
         if ($cs.catalog -gt 0) { $csParts += "$($cs.catalog) чатов каталога ChatGPT (активность)" }
         if ($csParts.Count) { $footNote += "`nCodex: " + ($csParts -join ' · ') + '.' }
     }
-    Add-StatsXaml "<TextBlock Text=`"$(Esc $footNote)`" FontSize=`"11`" Foreground=`"#64646C`" TextWrapping=`"Wrap`" Margin=`"2,6,0,6`"/>"
+    Add-StatsXaml "<TextBlock Text=`"$(Esc $footNote)`" FontSize=`"11`" Foreground=`"#5A5955`" TextWrapping=`"Wrap`" Margin=`"2,6,0,6`"/>"
 }
 
 # --- диалоги ----------------------------------------------------------------------------
@@ -5527,25 +5674,25 @@ function Update-CodexDetect {
     if (-not $info) { $CodexDetectBox.Visibility = 'Collapsed'; return }
     $CodexDetectBox.Visibility = 'Visible'
     if (-not $info.Exists) {
-        $CodexDetectBox.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#2B2219'))
-        $CodexDetectBox.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#4D3A24'))
-        $CodexDetectText.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#E6B85C'))
+        $CodexDetectBox.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#2A2925'))
+        $CodexDetectBox.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#AD800B'))
+        $CodexDetectText.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#EABA34'))
         $CodexDetectText.Text = 'Папка не найдена по указанному пути.'
         return
     }
     if ($info.Auth.HasAuth) {
-        $CodexDetectBox.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#16221E'))
-        $CodexDetectBox.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#29483D'))
-        $CodexDetectText.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8DE2BF'))
+        $CodexDetectBox.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#11372A'))
+        $CodexDetectBox.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#0CA370'))
+        $CodexDetectText.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#19C58D'))
         $who = @()
         if ($info.Auth.Email) { $who += $info.Auth.Email }
         if ($info.Auth.Plan) { $who += $info.Auth.Plan }
         $whoText = if ($who.Count) { $who -join ' · ' } else { 'auth.json найден' }
         $CodexDetectText.Text = "Найден готовый вход: $whoText — повторный вход не потребуется.`nCODEX_HOME: $($info.CodexHome)"
     } else {
-        $CodexDetectBox.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#2B2219'))
-        $CodexDetectBox.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#4D3A24'))
-        $CodexDetectText.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#E6B85C'))
+        $CodexDetectBox.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#2A2925'))
+        $CodexDetectBox.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#AD800B'))
+        $CodexDetectText.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#EABA34'))
         $CodexDetectText.Text = "Папка найдена, но auth.json пока отсутствует (после запуска потребуется вход).`nCODEX_HOME: $($info.CodexHome)"
     }
     if ($info.UserDataDir -and -not $CodexUserDataInput.Text.Trim()) {
@@ -5930,7 +6077,7 @@ function Update-UpdateUi {
             elseif ($script:UpdateCheckAt -gt [datetime]::MinValue) { $txt = "Проверено в $($script:UpdateCheckAt.ToLocalTime().ToString('HH:mm'))"; $tone = 'muted' }
             else { $txt = 'Обновления ещё не проверялись'; $tone = 'muted' }
         }
-        $fgHex = switch ($tone) { 'ok' { '#5FD3A5' } 'accent' { '#8AA4FF' } 'err' { '#FF8A8A' } default { '#8E8E96' } }
+        $fgHex = switch ($tone) { 'ok' { '#22BC88' } 'accent' { '#5AA9FA' } 'err' { '#E08161' } default { '#A2A19C' } }
         $AppUpdateStatus.Text = $txt
         $AppUpdateStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($fgHex))
     }
@@ -6019,7 +6166,7 @@ function Start-ApplyUpdate {
     $UpdateInstall.IsEnabled = $false
     $UpdateInstall.Content = 'Обновление…'
     $UpdateCancel.IsEnabled = $false
-    $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
+    $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5AA9FA'))
     $UpdateModalStatus.Text = "Скачивание и установка $($u.Tag)…"
     $UpdateModalStatus.Visibility = 'Visible'
     Update-UpdateUi
@@ -6052,13 +6199,13 @@ function Complete-ApplyUpdate($res) {
     $script:UpdateApplying = $false
     $r = @($res)[0]
     if ($r -and $r.Ok) {
-        $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5FD3A5'))
+        $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#22BC88'))
         $UpdateModalStatus.Text = "Готово! Перезапускаем MultiGravity $($r.Tag)…"
         Restart-Launcher
         return
     }
     $err = if ($r -and $r.Error) { [string]$r.Error } else { 'неизвестная ошибка обновления' }
-    $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#FF8A8A'))
+    $UpdateModalStatus.Foreground = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5AA9FA'))
     $UpdateModalStatus.Text = $err
     $UpdateModalStatus.Visibility = 'Visible'
     $UpdateInstall.IsEnabled = $true
@@ -6304,8 +6451,8 @@ $List.Add_PreviewMouseMove({
 
         [Windows.Controls.Panel]::SetZIndex($d.Card, 100)
         $d.Card.Opacity = 0.92
-        $d.Card.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#8AA4FF'))
-        $d.Card.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#25252D'))
+        $d.Card.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#5AA9FA'))
+        $d.Card.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#292927'))
         $List.Cursor = [Windows.Input.Cursors]::SizeNS
         [void]$List.CaptureMouse()
     }
@@ -6738,7 +6885,7 @@ if ($Snapshot) {
         $script:CodexMainPids = @(2001)
         $script:CodexRunning = @{}
         $script:CodexQuotaLive = @{ 'codex:__main__' = $true; 'codex:work' = $true }
-        $script:Colors = @{ '__main__' = '#8AA4FF'; 'work' = '#F2C94C'; 'study' = '#E57FD0'; 'codex:__main__' = '#5FD3A5'; 'codex:work' = '#6FC3F7' }
+        $script:Colors = @{ '__main__' = '#5AA9FA'; 'work' = '#EABA34'; 'study' = '#8E59C5'; 'codex:__main__' = '#22BC88'; 'codex:work' = '#ACB1F3' }
         $script:Badges = @{
             '__main__'       = [object[]]@('Personal')
             'work'           = [object[]]@('Work', 'Team')
@@ -6746,7 +6893,7 @@ if ($Snapshot) {
             'codex:__main__' = [object[]]@('Personal')
             'codex:work'     = [object[]]@('Work')
         }
-        $script:BadgeColors = @{ 'Personal' = '#5FD3A5'; 'Work' = '#F2C94C'; 'Team' = '#6FC3F7'; 'Lab' = '#E57FD0' }
+        $script:BadgeColors = @{ 'Personal' = '#22BC88'; 'Work' = '#EABA34'; 'Team' = '#ACB1F3'; 'Lab' = '#8E59C5' }
         $script:QuotaPrefs = @{
             '__main__'       = [object[]]@('gemini-5h', 'gemini-weekly')
             'work'           = [object[]]@('gemini-5h', '3p-5h')

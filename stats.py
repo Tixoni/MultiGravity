@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 
 ACTIVE_GAP = 10 * 60  # паузы длиннее 10 минут не считаются активностью
 CACHE_VERSION = 4
+AGY_CACHE_VERSION = 1
 MAX_LINE_KEEP = 65536  # метаданные и token_count всегда маленькие; гигантские base64-строки пропускаем
 UUID_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 TS_PREFIX_RE = re.compile(rb'"timestamp"\s*:\s*"([^"]{10,40})"')
@@ -953,98 +954,274 @@ def collect_codex(targets, rows, acc_rows, stamps_by_conv, cache_path=None):
     return conversations, errors, sources
 
 
-def collect_antigravity(targets, rows, acc_rows, stamps_by_conv):
+def _agy_cache_path(codex_cache_path):
+    if codex_cache_path:
+        d = os.path.dirname(codex_cache_path)
+        if d:
+            return os.path.join(d, "antigravity-stats-cache.json")
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return os.path.join(local, "MultiGravity", "antigravity-stats-cache.json")
+    return os.path.join(tempfile.gettempdir(), "multigravity-antigravity-stats-cache.json")
+
+
+def _load_cache_ver(cache_path, ver):
+    if not cache_path or not os.path.isfile(cache_path):
+        return {}
+    try:
+        with open(cache_path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        if isinstance(obj, dict) and obj.get("v") == ver and isinstance(obj.get("files"), dict):
+            return obj["files"]
+    except Exception:
+        pass
+    return {}
+
+
+def _save_cache_ver(cache_path, ver, files_map):
+    if not cache_path:
+        return
+    try:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        tmp = cache_path + ".tmp." + str(os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"v": ver, "files": files_map}, f, ensure_ascii=True, separators=(",", ":"))
+        os.replace(tmp, cache_path)
+    except Exception:
+        pass
+
+
+def _stat_pair(de):
+    st = de.stat()
+    return int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))), int(st.st_size)
+
+
+def _encode_stamps(ts_sorted):
+    if not ts_sorted:
+        return []
+    out = [int(ts_sorted[0])]
+    prev = out[0]
+    for t in ts_sorted[1:]:
+        ti = int(t)
+        out.append(ti - prev)
+        prev = ti
+    return out
+
+
+def _decode_stamps(enc):
+    if not enc:
+        return []
+    out = [enc[0]]
+    cur = enc[0]
+    for d in enc[1:]:
+        cur += d
+        out.append(cur)
+    return out
+
+
+def _parse_antigravity_db(path, sig):
+    tmp = None
+    errs = 0
+    try:
+        con, tmp = open_db(path)
+        steps = {}
+        for idx, meta in con.execute("select idx, metadata from steps"):
+            try:
+                created = first(fields(meta), 1)
+                if created:
+                    steps[idx] = first(fields(created), 1, 0)
+            except Exception:
+                pass
+        if not steps:
+            con.close()
+            return {"sig": sig, "stamps": [], "rows": {}}, 0
+
+        stamps_sorted = sorted(steps.values())
+        fallback = stamps_sorted[-1]
+        day_cache = {}
+
+        def _day_of(ts):
+            hk = int(ts) // 3600
+            d = day_cache.get(hk)
+            if d is None:
+                d = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+                day_cache[hk] = d
+            return d
+
+        db_rows = {}
+        for (data,) in con.execute("select data from gen_metadata"):
+            try:
+                gm = fields(data)
+                chat = first(gm, 1)
+                if not chat:
+                    continue
+                cm = fields(chat)
+                usage = fields(first(cm, 4, b""))
+                custom = {}
+                for f, _, v in cm:
+                    if f == 20:
+                        kv = fields(v)
+                        custom[first(kv, 1, b"").decode("utf-8", "replace")] = first(kv, 2, b"").decode("utf-8", "replace")
+                model = custom.get("model_enum") or "MODEL_%s" % first(cm, 3, 0)
+                name = (first(cm, 21) or first(cm, 19) or b"").decode("utf-8", "replace")
+                idxs = [steps[i] for i in packed(gm, 2) if i in steps]
+                ts = min(idxs) if idxs else fallback
+                day = _day_of(ts)
+
+                in_tok = first(usage, 2, 0)
+                out_tok = first(usage, 3, 0)
+                think_tok = first(usage, 9, 0)
+                cache_tok = first(usage, 5, 0)
+                cw_tok = first(usage, 4, 0)
+                ttft_sec = duration(first(cm, 11))
+                gen_sec = ttft_sec + duration(first(cm, 12))
+                cr_val = first(cm, 13, 0)
+
+                mk = day + "|" + model
+                r = db_rows.get(mk)
+                if r is None:
+                    db_rows[mk] = [1, in_tok, out_tok, think_tok, cache_tok, cw_tok, ttft_sec, gen_sec, cr_val, name]
+                else:
+                    r[0] += 1; r[1] += in_tok; r[2] += out_tok; r[3] += think_tok
+                    r[4] += cache_tok; r[5] += cw_tok; r[6] += ttft_sec; r[7] += gen_sec; r[8] += cr_val
+                    if name and not r[9]:
+                        r[9] = name
+            except Exception:
+                errs += 1
+        con.close()
+        return {"sig": sig, "stamps": _encode_stamps(stamps_sorted), "rows": db_rows}, errs
+    except Exception:
+        return None, errs + 1
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def collect_antigravity(targets, rows, acc_rows, stamps_by_conv, cache_path=None):
     conversations = errors = 0
+    agy_cache_file = _agy_cache_path(cache_path)
+    cache = _load_cache_ver(agy_cache_file, AGY_CACHE_VERSION)
+    cache_dirty = False
+
+    work_items = []  # (acc_label, path, sig)
+    cached_items = []  # (acc_label, path, entry)
+
     for acc_label, base in targets:
         if not base or not os.path.isdir(base):
             continue
-        for path in glob.glob(os.path.join(base, "conversations", "*.db")):
-            tmp = None
-            try:
-                con, tmp = open_db(path)
-                steps = {}
-                for idx, meta in con.execute("select idx, metadata from steps"):
-                    try:
-                        created = first(fields(meta), 1)
-                        if created:
-                            steps[idx] = first(fields(created), 1, 0)
-                    except Exception:
-                        pass
-                if not steps:
-                    con.close()
+        conv_dir = os.path.join(base, "conversations")
+        if not os.path.isdir(conv_dir):
+            continue
+        try:
+            db_entries = []
+            wal_sigs = {}
+            with os.scandir(conv_dir) as it:
+                for de in it:
+                    nm = de.name
+                    if nm.endswith(".db-wal"):
+                        try:
+                            wal_sigs[nm[:-4].lower()] = _stat_pair(de)
+                        except OSError:
+                            pass
+                    elif nm.endswith(".db"):
+                        db_entries.append(de)
+            for de in db_entries:
+                path = de.path
+                try:
+                    m_ns, sz = _stat_pair(de)
+                except OSError:
+                    errors += 1
                     continue
-                conversations += 1
-                fallback = max(steps.values())
-                stamps_by_conv[("gemini", path)] = sorted(steps.values())
+                wm_ns, wsz = wal_sigs.get(de.name.lower(), (0, 0))
+                sig = [m_ns, sz, wm_ns, wsz]
+                ck = path.lower()
+                ent = cache.get(ck)
+                if ent is not None and ent.get("sig") == sig:
+                    cached_items.append((acc_label, path, ent))
+                else:
+                    work_items.append((acc_label, path, sig))
+        except OSError:
+            errors += 1
 
-                for (data,) in con.execute("select data from gen_metadata"):
+    if work_items:
+        if len(work_items) > 2:
+            workers = min(3, max(2, os.cpu_count() or 2))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [(acc_label, path, pool.submit(_parse_antigravity_db, path, sig)) for acc_label, path, sig in work_items]
+                for acc_label, path, fut in futs:
                     try:
-                        gm = fields(data)
-                        chat = first(gm, 1)
-                        if not chat:
-                            continue
-                        cm = fields(chat)
-                        usage = fields(first(cm, 4, b""))
-                        custom = {}
-                        for f, _, v in cm:
-                            if f == 20:
-                                kv = fields(v)
-                                custom[first(kv, 1, b"").decode("utf-8", "replace")] = first(kv, 2, b"").decode("utf-8", "replace")
-                        model = custom.get("model_enum") or "MODEL_%s" % first(cm, 3, 0)
-                        name = (first(cm, 21) or first(cm, 19) or b"").decode("utf-8", "replace")
-                        idxs = [steps[i] for i in packed(gm, 2) if i in steps]
-                        ts = min(idxs) if idxs else fallback
-                        day = datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
-
-                        in_tok = first(usage, 2, 0)
-                        out_tok = first(usage, 3, 0)
-                        think_tok = first(usage, 9, 0)
-                        cache_tok = first(usage, 5, 0)
-                        cw_tok = first(usage, 4, 0)
-                        ttft_sec = duration(first(cm, 11))
-                        gen_sec = ttft_sec + duration(first(cm, 12))
-                        cr_val = first(cm, 13, 0)
-
-                        r = rows[("gemini", day, model)]
-                        r["n"] += 1
-                        r["in"] += in_tok
-                        r["out"] += out_tok
-                        r["think"] += think_tok
-                        r["cache"] += cache_tok
-                        r["cw"] += cw_tok
-                        r["ttft"] += ttft_sec
-                        r["gen"] += gen_sec
-                        r["cr"] += cr_val
-                        if name and not r["name"]:
-                            r["name"] = name
-
-                        if acc_label:
-                            ar = acc_rows[(acc_label, "gemini", day, model)]
-                            ar["n"] += 1
-                            ar["in"] += in_tok
-                            ar["out"] += out_tok
-                            ar["think"] += think_tok
-                            ar["cache"] += cache_tok
-                            ar["cw"] += cw_tok
-                            ar["gen"] += gen_sec
-                            if name and not ar["name"]:
-                                ar["name"] = name
+                        ent, errs = fut.result()
+                        errors += errs
+                        if ent is not None:
+                            cached_items.append((acc_label, path, ent))
+                            cache[path.lower()] = ent
+                            cache_dirty = True
                     except Exception:
                         errors += 1
-                con.close()
-            except Exception:
-                errors += 1
-            finally:
-                if tmp:
-                    shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            for acc_label, path, sig in work_items:
+                ent, errs = _parse_antigravity_db(path, sig)
+                errors += errs
+                if ent is not None:
+                    cached_items.append((acc_label, path, ent))
+                    cache[path.lower()] = ent
+                    cache_dirty = True
+
+    for acc_label, path, ent in cached_items:
+        enc_stamps = ent.get("stamps")
+        if not enc_stamps:
+            continue
+        conversations += 1
+        stamps_by_conv[("gemini", path)] = _decode_stamps(enc_stamps)
+        for mk, v in (ent.get("rows") or {}).items():
+            day, model = mk.split("|", 1)
+            r = rows[("gemini", day, model)]
+            r["n"] += v[0]
+            r["in"] += v[1]
+            r["out"] += v[2]
+            r["think"] += v[3]
+            r["cache"] += v[4]
+            r["cw"] += v[5]
+            r["ttft"] += v[6]
+            r["gen"] += v[7]
+            r["cr"] += v[8]
+            if v[9] and not r["name"]:
+                r["name"] = v[9]
+            if acc_label:
+                ar = acc_rows[(acc_label, "gemini", day, model)]
+                ar["n"] += v[0]
+                ar["in"] += v[1]
+                ar["out"] += v[2]
+                ar["think"] += v[3]
+                ar["cache"] += v[4]
+                ar["cw"] += v[5]
+                ar["gen"] += v[7]
+                if v[9] and not ar["name"]:
+                    ar["name"] = v[9]
+
+    if cache_dirty:
+        _save_cache_ver(agy_cache_file, AGY_CACHE_VERSION, cache)
+
     return conversations, errors
+
+
+_DAY_CACHE = {}
+
+
+def _ts_to_day(t):
+    hk = int(t) // 3600
+    d = _DAY_CACHE.get(hk)
+    if d is None:
+        d = datetime.fromtimestamp(t).strftime("%Y-%m-%d")
+        _DAY_CACHE[hk] = d
+    return d
 
 
 def _calc_active_seconds(events):
     by_day = defaultdict(float)
     prev = None
     for t in sorted(events):
-        day = datetime.fromtimestamp(t).strftime("%Y-%m-%d")
+        day = _ts_to_day(t)
         if prev is not None and 0 <= t - prev <= ACTIVE_GAP:
             by_day[day] += t - prev
         prev = t
@@ -1093,12 +1270,12 @@ def main():
     elif mode == "mixed":
         agy_t = [(lbl, p) for lbl, p in targets if not lbl.startswith("codex:")]
         cdx_t = [(lbl, p) for lbl, p in targets if lbl.startswith("codex:")]
-        c1, e1 = collect_antigravity(agy_t, rows, acc_rows, stamps_by_conv)
+        c1, e1 = collect_antigravity(agy_t, rows, acc_rows, stamps_by_conv, cache_path)
         c2, e2, codex_sources = collect_codex(cdx_t, rows, acc_rows, stamps_by_conv, cache_path)
         conversations = c1 + c2
         errors = e1 + e2
     else:
-        c, e = collect_antigravity(targets, rows, acc_rows, stamps_by_conv)
+        c, e = collect_antigravity(targets, rows, acc_rows, stamps_by_conv, cache_path)
         conversations += c
         errors += e
 
@@ -1111,7 +1288,7 @@ def main():
     convs_g = []
     convs_c = []
     for (prov, cid), ts_list in stamps_by_conv.items():
-        day_list = sorted({datetime.fromtimestamp(t).strftime("%Y-%m-%d") for t in ts_list})
+        day_list = sorted({_ts_to_day(t) for t in ts_list})
         convs_all.append(day_list)
         if prov == "codex":
             convs_c.append(day_list)
@@ -1127,7 +1304,7 @@ def main():
     all_events.sort()
     prev = None
     for t, cid, prov in all_events:
-        day = datetime.fromtimestamp(t).strftime("%Y-%m-%d")
+        day = _ts_to_day(t)
         a = activity[day]
         a["steps"] += 1
         if prov == "codex":
