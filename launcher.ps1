@@ -6,7 +6,7 @@ param([string]$Snapshot, [string]$SnapshotView, [switch]$Restart)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing, Microsoft.VisualBasic
 
 $WindowTitle = 'MultiGravity'
-$script:AppVersion = '1.2.1'
+$script:AppVersion = '1.2.2'
 $script:UpdateRepo = 'Tixoni/MultiGravity'
 
 # --- один экземпляр ---------------------------------------------------------
@@ -414,7 +414,7 @@ $WindowXaml = @'
           <ControlTemplate TargetType="ScrollBar">
             <Track x:Name="PART_Track" IsDirectionReversed="True">
               <Track.Thumb>
-                <Thumb>
+                <Thumb Cursor="Hand">
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb"><Border Background="#3A3A42" CornerRadius="3"/></ControlTemplate>
                   </Thumb.Template>
@@ -424,6 +424,44 @@ $WindowXaml = @'
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="Height" Value="8"/>
+          <Setter Property="MinHeight" Value="8"/>
+          <Setter Property="Margin" Value="0,6,0,2"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Border Background="#23232A" CornerRadius="4">
+                  <Track x:Name="PART_Track" IsDirectionReversed="False">
+                    <Track.DecreaseRepeatButton>
+                      <RepeatButton Command="ScrollBar.PageLeftCommand" Focusable="False" Opacity="0"/>
+                    </Track.DecreaseRepeatButton>
+                    <Track.IncreaseRepeatButton>
+                      <RepeatButton Command="ScrollBar.PageRightCommand" Focusable="False" Opacity="0"/>
+                    </Track.IncreaseRepeatButton>
+                    <Track.Thumb>
+                      <Thumb Cursor="Hand">
+                        <Thumb.Template>
+                          <ControlTemplate TargetType="Thumb">
+                            <Border x:Name="Th" Background="#4C4C5A" CornerRadius="4"/>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Th" Property="Background" Value="#68687A"/></Trigger>
+                              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Th" Property="Background" Value="#8AA4FF"/></Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Thumb.Template>
+                      </Thumb>
+                    </Track.Thumb>
+                  </Track>
+                </Border>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
     </Style>
   </Window.Resources>
 
@@ -1056,33 +1094,37 @@ $CardXaml = @'
     <Button x:Name="Primary" Grid.Column="2" MinWidth="96" VerticalAlignment="Center"/>
     <Button x:Name="Browser" Grid.Column="3" Margin="2,0,0,0" Content="&#xE774;" ToolTip="Открыть только браузер этого аккаунта" VerticalAlignment="Center"/>
     <Button x:Name="More" Grid.Column="4" Margin="4,0,-4,0" Content="&#xE712;" ToolTip="Ещё" VerticalAlignment="Center"/>
-    <StackPanel x:Name="Quotas" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="4" Margin="12,6,0,0">__QUOTAS__</StackPanel>
+    <StackPanel x:Name="Quotas" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5" Margin="0,6,0,0">__QUOTAS__</StackPanel>
   </Grid>
 </Border>
 '@
 
-# Строка лимита внутри карточки: подпись, полоска, «96% · 1 ч 12 мин»
+# Строка лимита внутри карточки: компактная строка с кольцом прогресса
 $QuotaRowXaml = @'
-<Grid Margin="0,4,0,0" Opacity="__OP__" ToolTip="__TIP__" Background="Transparent">
+<Grid Margin="0,2,0,2" Opacity="__OP__" ToolTip="__TIP__" Background="Transparent">
   <Grid.ColumnDefinitions>
-    <ColumnDefinition Width="118"/>
     <ColumnDefinition Width="*"/>
     <ColumnDefinition Width="Auto"/>
   </Grid.ColumnDefinitions>
-  <TextBlock Text="__LABEL__" FontSize="11.5" Foreground="#9A9AA2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-  <Grid Grid.Column="1" Height="5" Margin="6,0,10,0" VerticalAlignment="Center">
-    <Border CornerRadius="2.5" Background="#2A2A31"/>
-    <Grid>
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="__A__*"/>
-        <ColumnDefinition Width="__B__*"/>
-      </Grid.ColumnDefinitions>
-      <Border CornerRadius="2.5" Background="__COLOR__"/>
+  <TextBlock FontSize="11.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="__LABEL__" Foreground="#B2B2BA"/><Run Text="__RESET__" Foreground="#74747C"/></TextBlock>
+  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+    <TextBlock Text="__PCT__" FontSize="11.5" FontWeight="__FW__" Foreground="__PCTFG__" VerticalAlignment="Center"/>
+    <Grid Width="16" Height="16" Margin="6,0,0,0" VerticalAlignment="Center">
+      <Ellipse Width="16" Height="16" Stroke="#30303A" StrokeThickness="2.2"/>
+      <Path Stroke="__COLOR__" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="__ARC__"/>
     </Grid>
-  </Grid>
-  <TextBlock Grid.Column="2" Text="__TEXT__" FontSize="11.5" Foreground="#C9C9CF" VerticalAlignment="Center" MinWidth="104"/>
+  </StackPanel>
 </Grid>
 '@
+
+# иконки семейств моделей для строк лимитов (векторные, без внешних файлов)
+$IconGeminiXaml = '<Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Gemini"><Canvas Width="24" Height="24"><Path Data="M12,24 C12,17.4 17.4,12 24,12 C17.4,12 12,6.6 12,0 C12,6.6 6.6,12 0,12 C6.6,12 12,17.4 12,24 Z"><Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#4C8DF6" Offset="0"/><GradientStop Color="#A06CD5" Offset="0.55"/><GradientStop Color="#F0647A" Offset="1"/></LinearGradientBrush></Path.Fill></Path></Canvas></Viewbox>'
+$claudeRays = for ($k = 0; $k -lt 12; $k++) {
+    $ang = $k * [math]::PI / 6
+    $rad = if ($k % 2) { 8.4 } else { 10.6 }
+    'M12,12 L{0},{1}' -f ((12 + $rad * [math]::Sin($ang)).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)), ((12 - $rad * [math]::Cos($ang)).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture))
+}
+$IconClaudeXaml = '<Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="Claude и GPT"><Canvas Width="24" Height="24"><Path Data="' + ($claudeRays -join ' ') + '" Stroke="#D97757" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>'
 
 # --- вспомогательное ----------------------------------------------------------
 function Esc([string]$s) { [Security.SecurityElement]::Escape([string]$s) }
@@ -1408,7 +1450,10 @@ function Get-QuotaRows([string]$id, $inf, [bool]$live) {
         $color = if ($frac -ge 0.5) { '#5FD3A5' } elseif ($frac -ge 0.2) { '#F2C94C' } else { '#FF6B6B' }
         $rows += [pscustomobject]@{ Id = [string]$g.Id; Label = [string]$g.Label; Frac = $frac; Text = $text; Tip = $tip; Color = $color; Live = $live }
     }
-    return $rows
+    # всегда в одном порядке, как в Antigravity: сначала недельный лимит, затем 5-часовой
+    $rankMap = @{ 'gemini-weekly' = 0; 'gemini-5h' = 1; '3p-weekly' = 2; '3p-5h' = 3 }
+    $ix = 0
+    return @($rows | ForEach-Object { $ix++; [pscustomobject]@{ Row = $_; Rank = $(if ($rankMap.ContainsKey([string]$_.Id)) { $rankMap[[string]$_.Id] } else { 50 }); Ix = $ix } } | Sort-Object Rank, Ix | ForEach-Object { $_.Row })
 }
 
 function Show-Toast([string]$text, [switch]$IsError) {
@@ -1765,7 +1810,7 @@ $QuotaScript = {
             return $txt
         } catch { return $null }
     }
-    $orderRank = @{ 'gemini-5h' = 0; 'gemini-weekly' = 1; '3p-5h' = 2; '3p-weekly' = 3 }
+    $orderRank = @{ 'gemini-weekly' = 0; 'gemini-5h' = 1; '3p-weekly' = 2; '3p-5h' = 3 }
     foreach ($t in $targets) {
         $txt = $null; $used = 0
         if ($t.Port) { $txt = Invoke-LsRpc $t.Port $t.Csrf 'GetUserStatus'; if ($txt) { $used = $t.Port } }
@@ -3006,11 +3051,41 @@ function Render {
 function New-Card($it) {
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $quotaXaml = ''
+    $ci = [Globalization.CultureInfo]::InvariantCulture
+    $qBlocks = [System.Collections.ArrayList]::new()
+    $curGrp = ''
+    $curRows = ''
     foreach ($q in @($it.Quotas | Where-Object { $_ })) {
-        $a = [math]::Max([math]::Min($q.Frac, 1.0), 0.002)
-        $quotaXaml += $QuotaRowXaml.Replace('__LABEL__', (Esc $q.Label)).Replace('__TEXT__', (Esc $q.Text)).Replace('__TIP__', ((Esc $q.Tip) -replace "`n", '&#10;')).
-            Replace('__COLOR__', $q.Color).Replace('__OP__', $(if ($q.Live) { '1' } else { '0.55' })).
-            Replace('__A__', $a.ToString('0.###', $inv)).Replace('__B__', (1.0 - $a + 0.0001).ToString('0.####', $inv))
+        $qid = [string]$q.Id
+        $grp = if ($qid -like 'gemini-*') { 'g' } elseif ($qid -like '3p-*') { 'c' } else { 'o' }
+        if ($curGrp -and $grp -ne $curGrp) {
+            [void]$qBlocks.Add([pscustomobject]@{ Grp = $curGrp; Rows = $curRows })
+            $curRows = ''
+        }
+        $curGrp = $grp
+        $frac = [math]::Max([math]::Min([double]$q.Frac, 1.0), 0.0)
+        $parts = ([string]$q.Text) -split ' · ', 2
+        $leftText = if ($parts.Count -gt 1) { $parts[1] } else { '' }
+        $resetSpan = if ($leftText -eq 'сброшен') { ' · сброшен' } elseif ($leftText) { " · $leftText" } else { '' }
+        $qLabel = if ($qid -like '*weekly*') { 'Недельный' } elseif ($qid -like '*5h*') { '5-часовой' } else { [string]$q.Label }
+        $f = [math]::Max($frac, 0.02)
+        if ($f -ge 0.995) { $arc = 'M8,1.1 A6.9,6.9 0 1 1 7.99,1.1' }
+        else {
+            $ang = $f * 2 * [math]::PI
+            $lg = if ($f -gt 0.5) { 1 } else { 0 }
+            $arc = 'M8,1.1 A6.9,6.9 0 {0} 1 {1},{2}' -f $lg, (8 + 6.9 * [math]::Sin($ang)).ToString('0.###', $ci), (8 - 6.9 * [math]::Cos($ang)).ToString('0.###', $ci)
+        }
+        $low = ($frac -lt 0.25)
+        $curRows += $QuotaRowXaml.Replace('__LABEL__', (Esc $qLabel)).Replace('__RESET__', (Esc $resetSpan)).
+            Replace('__PCT__', (Esc ($parts[0] + ' осталось'))).Replace('__FW__', $(if ($low) { 'SemiBold' } else { 'Normal' })).Replace('__PCTFG__', $(if ($low) { [string]$q.Color } else { '#9A9AA2' })).
+            Replace('__TIP__', ((Esc $q.Tip) -replace "`n", '&#10;')).Replace('__COLOR__', [string]$q.Color).Replace('__OP__', $(if ($q.Live) { '1' } else { '0.6' })).Replace('__ARC__', $arc)
+    }
+    if ($curRows) { [void]$qBlocks.Add([pscustomobject]@{ Grp = $curGrp; Rows = $curRows }) }
+    for ($bi = 0; $bi -lt $qBlocks.Count; $bi++) {
+        $blk = $qBlocks[$bi]
+        $ic = if ($blk.Grp -eq 'g') { $IconGeminiXaml } elseif ($blk.Grp -eq 'c') { $IconClaudeXaml } else { '' }
+        $sep = if ($bi -gt 0) { ' BorderBrush="#25252B" BorderThickness="0,1,0,0" Margin="0,4,0,0" Padding="0,4,0,0"' } else { '' }
+        $quotaXaml += "<Border$sep><Grid><Grid.ColumnDefinitions><ColumnDefinition Width=`"40`"/><ColumnDefinition Width=`"*`"/></Grid.ColumnDefinitions>$ic<StackPanel Grid.Column=`"1`" Margin=`"12,0,0,0`">$($blk.Rows)</StackPanel></Grid></Border>"
     }
     $x = $CardXaml.Replace('__COLOR__', $it.Color).Replace('__FG__', (Get-ContrastFg $it.Color)).Replace('__INITIAL__', (Esc $it.Initial)).Replace('__TITLE__', (Esc $it.Title)).
         Replace('__SUB__', (Esc $it.Sub)).Replace('__QUOTAS__', $quotaXaml)
@@ -3912,14 +3987,156 @@ function Get-ModelLabel([string]$enum, [string]$name) {
 }
 
 function Split-ModelGroup([string]$label) {
+    $grp = $null; $lvl = ''
     if ($label -match '^gemini-(\d+(?:\.\d+)?)-([a-z]+)-tiered$') {
         $ti = (Get-Culture).TextInfo.ToTitleCase($Matches[2])
-        return [pscustomobject]@{ Group = "Gemini $($Matches[1]) $ti"; Level = 'Tiered' }
+        $grp = "Gemini $($Matches[1]) $ti"; $lvl = 'Tiered'
+    } elseif ($label -match '^(.*?)\s*\(([^()]+)\)\s*$') {
+        $grp = $Matches[1].Trim(); $lvl = $Matches[2].Trim()
+    } else {
+        $grp = $label.Trim()
     }
-    if ($label -match '^(.*?)\s*\(([^()]+)\)\s*$') {
-        return [pscustomobject]@{ Group = $Matches[1].Trim(); Level = $Matches[2].Trim() }
+    # «Gemini 4 Hydrogen» и «Gemini Hydrogen» — одна и та же модель, имя зависит от источника названия
+    $grp = $grp -replace '^(Gemini)\s+\d+(?:\.\d+)?\s+(Hydrogen|Neon|Carbon|Argon)\b', '$1 $2'
+    return [pscustomobject]@{ Group = $grp; Level = $lvl }
+}
+
+function Add-StatsSectionHeader([string]$title, [string]$key) {
+    if (-not $script:StatsViews) { $script:StatsViews = @{} }
+    $view = if ($script:StatsViews[$key] -eq 'candle') { 'candle' } else { 'list' }
+    $hdrGrid = New-Object Windows.Controls.Grid
+    $hdrGrid.Margin = [Windows.Thickness]::new(2, 10, 0, 6)
+    $hc0 = New-Object Windows.Controls.ColumnDefinition; $hc0.Width = New-Object Windows.GridLength (1, [Windows.GridUnitType]::Star)
+    $hc1 = New-Object Windows.Controls.ColumnDefinition; $hc1.Width = [Windows.GridLength]::Auto
+    [void]$hdrGrid.ColumnDefinitions.Add($hc0); [void]$hdrGrid.ColumnDefinitions.Add($hc1)
+    $hTitle = New-Object Windows.Controls.TextBlock
+    $hTitle.Text = $title; $hTitle.FontSize = 12; $hTitle.Foreground = [Windows.Media.Brushes]::Gray; $hTitle.VerticalAlignment = 'Center'
+    [void]$hdrGrid.Children.Add($hTitle)
+    $hChips = New-Object Windows.Controls.StackPanel
+    $hChips.Orientation = 'Horizontal'
+    [Windows.Controls.Grid]::SetColumn($hChips, 1)
+    $selHex = if ($script:StatsProvider -eq 'codex') { '#24362F' } else { '#24283A' }
+    foreach ($vc in @(@('list', 'Список'), @('candle', 'Свечи'))) {
+        $vSel = ($vc[0] -eq $view)
+        $vb = New-Object Windows.Controls.Border
+        $vb.Tag = "$key|$($vc[0])"; $vb.Cursor = 'Hand'; $vb.CornerRadius = [Windows.CornerRadius]::new(6)
+        $vb.Padding = [Windows.Thickness]::new(8, 2, 8, 2); $vb.Margin = [Windows.Thickness]::new(2, 0, 0, 0)
+        $vb.Background = if ($vSel) { New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($selHex)) } else { [Windows.Media.Brushes]::Transparent }
+        $vt = New-Object Windows.Controls.TextBlock
+        $vt.Text = $vc[1]; $vt.FontSize = 11
+        $vt.Foreground = if ($vSel) { [Windows.Media.Brushes]::WhiteSmoke } else { [Windows.Media.Brushes]::Gray }
+        $vb.Child = $vt
+        $vb.Add_MouseLeftButtonUp({ param($s, $e) $p = ([string]$s.Tag).Split('|'); $script:StatsViews[$p[0]] = $p[1]; Render-Stats; $e.Handled = $true })
+        [void]$hChips.Children.Add($vb)
     }
-    return [pscustomobject]@{ Group = $label.Trim(); Level = '' }
+    [void]$hdrGrid.Children.Add($hChips)
+    [void]$StatsBody.Children.Add($hdrGrid)
+    return $view
+}
+
+function Update-CandleDetail($ctx) {
+    if (-not $ctx) { return }
+    foreach ($c in $ctx.Cols) {
+        $c.Child.Opacity = if ([string]$c.Tag -eq $ctx.Sel) { 1.0 } else { 0.55 }
+    }
+    $ctx.Host.Children.Clear()
+    if ($ctx.Sel -and $ctx.Cards.Contains($ctx.Sel)) {
+        [void]$ctx.Host.Children.Add([Windows.Markup.XamlReader]::Parse("<StackPanel $FragmentNs>$($ctx.Cards[$ctx.Sel])</StackPanel>"))
+    }
+}
+
+# items: Key, Label, Tok, ValText, Hex, Tip; cards: ordered map Key -> XAML карточки
+function Add-StatsCandles($items, $cards, [string]$id) {
+    if (-not $script:StatsSel) { $script:StatsSel = @{} }
+    $n = @($items).Count
+    $maxTok = (@($items) | ForEach-Object { [double]$_.Tok } | Measure-Object -Maximum).Maximum
+    $colW = 52
+    $candleH = 116
+    $maxChars = (@($items) | ForEach-Object { ([string]$_.Label).Length } | Measure-Object -Maximum).Maximum
+    $lblRowH = [int][math]::Max(26, [math]::Min(82, [math]::Ceiling($maxChars * 4.0) + 12))
+    $leftPad = 4
+    $idx = 0
+    foreach ($it0 in @($items)) {
+        $ov = [int][math]::Ceiling([math]::Min(84, ([string]$it0.Label).Length * 4.0)) - ($idx * $colW + 26)
+        if ($ov -gt $leftPad) { $leftPad = $ov }
+        $idx++
+    }
+    $leftPad = [int][math]::Min(72, $leftPad)
+    $sel = [string]$script:StatsSel[$id]
+    if (-not $cards.Contains($sel)) { $sel = [string]@($items)[0].Key }
+    $ctx = [pscustomobject]@{ Host = $null; Cards = $cards; Cols = @(); Sel = $sel; Id = $id }
+    $outer = New-Object Windows.Controls.Border
+    $outer.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#1B1B1F'))
+    $outer.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString('#25252B'))
+    $outer.BorderThickness = [Windows.Thickness]::new(1); $outer.CornerRadius = [Windows.CornerRadius]::new(10)
+    $outer.Padding = [Windows.Thickness]::new(8, 10, 8, 6); $outer.Margin = [Windows.Thickness]::new(0, 0, 0, 8)
+    $sv = New-Object Windows.Controls.ScrollViewer
+    $sv.HorizontalScrollBarVisibility = 'Auto'; $sv.VerticalScrollBarVisibility = 'Disabled'; $sv.Focusable = $false
+    # колесо мыши всегда листает только страницу по вертикали; свечи прокручиваются горизонтальным ползунком
+    $sv.Add_PreviewMouseWheel({
+        param($s, $e)
+        $e.Handled = $true
+        $ev = New-Object Windows.Input.MouseWheelEventArgs ($e.MouseDevice, $e.Timestamp, $e.Delta)
+        $ev.RoutedEvent = [Windows.UIElement]::MouseWheelEvent
+        $ev.Source = $s
+        ([Windows.UIElement]$s.Parent).RaiseEvent($ev)
+    })
+    $rowSp = New-Object Windows.Controls.StackPanel
+    $rowSp.Orientation = 'Horizontal'
+    $cols = @()
+    foreach ($it in @($items)) {
+        $ch = if ($maxTok -gt 0) { [math]::Max(6.0, $candleH * [double]$it.Tok / $maxTok) } else { 6.0 }
+        $colB = New-Object Windows.Controls.Border
+        $colB.Width = $colW; $colB.Tag = [string]$it.Key; $colB.Cursor = 'Hand'; $colB.DataContext = $ctx
+        $colB.Padding = [Windows.Thickness]::new(0, 4, 0, 2)
+        $colB.Background = [Windows.Media.Brushes]::Transparent
+        $colB.ToolTip = [string]$it.Tip
+        $cg = New-Object Windows.Controls.Grid
+        $r0 = New-Object Windows.Controls.RowDefinition; $r0.Height = [Windows.GridLength]::Auto
+        $r1 = New-Object Windows.Controls.RowDefinition; $r1.Height = New-Object Windows.GridLength $candleH
+        $r2 = New-Object Windows.Controls.RowDefinition; $r2.Height = New-Object Windows.GridLength $lblRowH
+        [void]$cg.RowDefinitions.Add($r0); [void]$cg.RowDefinitions.Add($r1); [void]$cg.RowDefinitions.Add($r2)
+        $vTb = New-Object Windows.Controls.TextBlock
+        $vTb.Text = [string]$it.ValText; $vTb.FontSize = 9; $vTb.Foreground = [Windows.Media.Brushes]::Silver
+        $vTb.HorizontalAlignment = 'Center'; $vTb.Margin = [Windows.Thickness]::new(0, 0, 0, 4)
+        [void]$cg.Children.Add($vTb)
+        $candle = New-Object Windows.Controls.Border
+        $candle.Width = 26; $candle.Height = $ch
+        $candle.VerticalAlignment = 'Bottom'; $candle.HorizontalAlignment = 'Center'
+        $candle.CornerRadius = [Windows.CornerRadius]::new(5)
+        $candle.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString([string]$it.Hex))
+        [Windows.Controls.Grid]::SetRow($candle, 1)
+        [void]$cg.Children.Add($candle)
+        $lTb = New-Object Windows.Controls.TextBlock
+        $lTb.Text = [string]$it.Label; $lTb.FontSize = 9.5; $lTb.Foreground = [Windows.Media.Brushes]::Gainsboro
+        $lTb.TextWrapping = 'NoWrap'; $lTb.TextTrimming = 'CharacterEllipsis'; $lTb.MaxWidth = 110
+        $lTb.HorizontalAlignment = 'Right'; $lTb.VerticalAlignment = 'Top'; $lTb.IsHitTestVisible = $false
+        $lTb.RenderTransformOrigin = [Windows.Point]::new(1, 0)
+        $lTb.RenderTransform = New-Object Windows.Media.RotateTransform (-40)
+        $lTb.Margin = [Windows.Thickness]::new(-110, 6, 18, 0)
+        [Windows.Controls.Grid]::SetRow($lTb, 2)
+        [void]$cg.Children.Add($lTb)
+        $colB.Child = $cg
+        $colB.Add_MouseLeftButtonUp({
+            param($s, $e)
+            $c = $s.DataContext
+            $c.Sel = [string]$s.Tag
+            $script:StatsSel[$c.Id] = $c.Sel
+            Update-CandleDetail $c
+            $e.Handled = $true
+        })
+        [void]$rowSp.Children.Add($colB)
+        $cols += $colB
+    }
+    $ctx.Cols = $cols
+    $rowSp.Margin = [Windows.Thickness]::new($leftPad, 0, 8, 2)
+    $sv.Content = $rowSp
+    $outer.Child = $sv
+    [void]$StatsBody.Children.Add($outer)
+    $detailHost = New-Object Windows.Controls.StackPanel
+    $ctx.Host = $detailHost
+    [void]$StatsBody.Children.Add($detailHost)
+    Update-CandleDetail $ctx
 }
 
 function Get-AgyDir([string]$id) {
@@ -4362,6 +4579,7 @@ function Update-SelectedStatsDay {
 
 function Render-Stats {
     $StatsBody.Children.Clear()
+    $script:StatsModelCtx = $null
     $script:StatsDayContext = $null
     $data = $script:StatsData[$script:StatsKey]
     if (-not $data -or $script:StatsError) {
@@ -5060,7 +5278,10 @@ function Render-Stats {
         if ($accList.Count) {
             $maxAccTok = ($accList | ForEach-Object { $_.In + $_.Cache + $_.Out } | Measure-Object -Maximum).Maximum
             $secTitle = if ($script:StatsProvider -eq 'codex') { 'По окружениям' } else { 'По аккаунтам' }
-            $accCards = Get-SectionXaml $secTitle
+            $accView = Add-StatsSectionHeader $secTitle 'accs'
+            $accCards = ''
+            $accMap = [ordered]@{}
+            $accItems = @()
             foreach ($x in $accList) {
                 $tok = $x.In + $x.Cache + $x.Out
                 $frac = if ($maxAccTok) { [math]::Max($tok / $maxAccTok, 0.002) } else { 0.002 }
@@ -5070,7 +5291,7 @@ function Render-Stats {
                 $aLine = $aParts -join ' · '
                 $aRight = "$(Format-Num $tok) токенов · ~$(Format-Usd $x.Cost)"
                 $accBarColor = if ($x.IsCodex) { '#5FD3A5' } elseif ($isMixedMode) { '#8AA4FF' } else { '#5FD3A5' }
-                $accCards += @"
+                $accCardXaml = @"
 <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
   <StackPanel>
     <Grid>
@@ -5092,8 +5313,18 @@ function Render-Stats {
   </StackPanel>
 </Border>
 "@
+                $accMap[[string]$x.A] = $accCardXaml
+                if ($accView -ne 'candle') { $accCards += $accCardXaml }
+                $accItems += [pscustomobject]@{
+                    Key = [string]$x.A; Label = $aName; Tok = $tok; ValText = (Format-Num $tok); Hex = $accBarColor
+                    Tip = "$aName`n$aRight`n$($aLine -replace ' · ', "`n")"
+                }
             }
-            Add-StatsXaml $accCards
+            if ($accView -eq 'candle') {
+                Add-StatsCandles $accItems $accMap 'accs'
+            } else {
+                Add-StatsXaml $accCards
+            }
         }
     }
 
@@ -5103,7 +5334,9 @@ function Render-Stats {
         Add-StatsXaml "<TextBlock Text=`"За этот период запросов к моделям не было.`" Foreground=`"#8E8E96`" Margin=`"2,14,0,0`"/>"
     } else {
         $maxTok = ($list | ForEach-Object { $_.In + $_.Cache + $_.Out } | Measure-Object -Maximum).Maximum
-        $cards = Get-SectionXaml 'По моделям'
+        $view = Add-StatsSectionHeader 'По моделям' 'models'
+        $cards = ''
+        $cardMap = [ordered]@{}
         foreach ($m in $list) {
             $tok = $m.In + $m.Cache + $m.Out
             $frac = if ($maxTok) { [math]::Max($tok / $maxTok, 0.002) } else { 0.002 }
@@ -5159,7 +5392,7 @@ function Render-Stats {
 
             $mRight = "$(Format-Num $tok) токенов · ~$(Format-Usd $m.Cost)"
             $line2Xaml = if ($parts.Count) { "<TextBlock Text=`"$(Esc ($parts -join ' · '))`" FontSize=`"11.5`" Foreground=`"#9A9AA2`" TextWrapping=`"Wrap`" Margin=`"0,2,0,0`"/>" } else { '' }
-            $cards += @"
+            $cardXaml = @"
 <Border Background="#1B1B1F" BorderBrush="#25252B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8" ToolTip="$(Esc $rateTip)">
   <StackPanel>
     <Grid>
@@ -5183,8 +5416,30 @@ function Render-Stats {
   </StackPanel>
 </Border>
 "@
+            $cardMap[[string]$m.Group] = $cardXaml
+            if ($view -ne 'candle') { $cards += $cardXaml }
         }
-        Add-StatsXaml $cards
+        if ($view -eq 'candle') {
+            $items = @(foreach ($m in $list) {
+                $tok = $m.In + $m.Cache + $m.Out
+                $isG = ($m.IsGpt -or $script:StatsProvider -eq 'codex')
+                $lvls = @($m.Levels.Values | Sort-Object { $_.In + $_.Cache + $_.Out } -Descending)
+                $tipLines = @("$($m.Group)", "$(Format-Num $tok) токенов · ~$(Format-Usd $m.Cost)", "$(Format-Num $m.N) $(Get-Plural ([int]$m.N) 'запрос' 'запроса' 'запросов')")
+                if ($lvls.Count -gt 1) {
+                    foreach ($lv in $lvls) {
+                        $lvT = $lv.In + $lv.Cache + $lv.Out
+                        $tipLines += "$($lv.Level): $([int][math]::Round(100.0 * $lvT / [math]::Max($tok, 1)))% · $(Format-Num $lvT)"
+                    }
+                }
+                [pscustomobject]@{
+                    Key = [string]$m.Group; Label = (([string]$m.Group) -replace '^(Gemini|Claude)\s+', ''); Tok = $tok
+                    ValText = (Format-Num $tok); Hex = $(if ($isG) { '#5FD3A5' } else { '#8AA4FF' }); Tip = ($tipLines -join "`n")
+                }
+            })
+            Add-StatsCandles $items $cardMap 'models'
+        } else {
+            Add-StatsXaml $cards
+        }
     }
 
     $at = if ($data.At) { ([datetime]$data.At).ToString('HH:mm') } else { '' }
